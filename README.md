@@ -1,5 +1,7 @@
 # Biblifilm
 
+> **Linux :** une version Linux (AppImage) vit dans le dossier [`linux/`](linux/README.md) de cette branche. Elle est publiée dans les mêmes [releases](https://github.com/TmzVQS/Biblifilm/releases), à côté du zip macOS : `Biblifilm-<version>-linux-x86_64.AppImage`.
+
 A macOS app that scans a folder for anything VLC can play, identifies each file
 online (full title, episode name, synopsis, cover art) and plays it in VLC on click.
 
