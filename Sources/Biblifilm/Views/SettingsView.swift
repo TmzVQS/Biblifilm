@@ -17,6 +17,8 @@ struct SettingsView: View {
         TabView {
             general.tabItem { Label("Général", systemImage: "gearshape") }
             metadata.tabItem { Label("Métadonnées", systemImage: "sparkle.magnifyingglass") }
+            ServerSettings(libraryPaths: settings.libraryPaths)
+                .tabItem { Label("Serveur", systemImage: "server.rack") }
         }
         .frame(width: 520, height: 600)
         .task { await refreshCacheInfo() }

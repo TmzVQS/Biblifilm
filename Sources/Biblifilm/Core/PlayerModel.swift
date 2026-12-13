@@ -70,6 +70,20 @@ final class PlayerModel: NSObject, ObservableObject {
     private var lastPersist: Date = .distantPast
     private var lastPersistedPosition: Double = -1
     private var pendingResume: Double?
+
+    /// Set while the current film comes from the media server (Jellyfin) rather than from its file:
+    /// the server's tracks, the ones chosen, and the play session of the stream.
+    private struct Served {
+        let itemID: MediaItem.ID
+        let stream: MediaServer.Stream
+        var audio: Int?
+        var subtitle: Int?
+        var session = UUID().uuidString
+    }
+    private var served: Served?
+    private var serverLookup: Task<Void, Never>?
+    /// Shown in the player while the film comes from the server.
+    @Published private(set) var servedLabel: String?
     /// True once real playback has been observed for the current file.
     /// Guards against a file that fails to open reporting "ended" instantly.
     private var hasPlayed = false
@@ -165,7 +179,59 @@ final class PlayerModel: NSObject, ObservableObject {
         lastRecoveryAt = .distantPast
         startStateTicker()
 
-        load(item, resumingAt: fromStart ? nil : WatchStore.shared.resumePosition(for: item))
+        let resume = fromStart ? nil : WatchStore.shared.resumePosition(for: item)
+        endServed()
+        guard MediaServer.shouldStream(item.url) else {
+            load(item, resumingAt: resume)
+            return
+        }
+        // Ask the server for the stream first; if it cannot help, read the file as before.
+        isBuffering = true
+        serverLookup = Task { [weak self] in
+            var problem: String?
+            var stream: MediaServer.Stream?
+            do { stream = try await MediaServer.stream(for: item.url) } catch { problem = error.localizedDescription }
+            guard let self, !Task.isCancelled, self.current?.id == item.id else { return }
+            if let stream {
+                self.served = self.serve(item, stream)
+                let quality = MediaServer.qualities.first { $0.bitrate == MediaServer.quality }?.label ?? ""
+                self.servedLabel = "Par le serveur · " + quality
+            } else {
+                self.showInfoHUD("Lecture directe — " + (problem ?? "serveur indisponible"))
+            }
+            self.load(item, resumingAt: resume)
+        }
+    }
+
+    /// The tracks to start with on the server: the remembered ones, else the language of the settings.
+    private func serve(_ item: MediaItem, _ stream: MediaServer.Stream) -> Served {
+        let audio = stream.audio.map { MediaTrack(id: $0.index, name: $0.name) }
+        let subtitles = stream.subtitles.map { MediaTrack(id: $0.index, name: $0.name) }
+        var wantedAudio = Self.savedAudio(for: item)
+        if wantedAudio == nil, case .named(let name) = stickyAudio { wantedAudio = name }
+        let audioPick = (wantedAudio ?? Self.preferredAudioLabel).flatMap { Self.bestMatch(for: $0, in: audio) }?.id
+        var subtitlePick: Int?
+        if case .named(let name) = Self.savedSubtitle(for: item) ?? stickySubtitle {
+            subtitlePick = Self.bestMatch(for: name, in: subtitles)?.id
+        }
+        return Served(itemID: item.id, stream: stream, audio: audioPick ?? stream.defaultAudio, subtitle: subtitlePick)
+    }
+
+    /// Lets the server stop encoding, and forgets the stream.
+    private func endServed() {
+        serverLookup?.cancel()
+        serverLookup = nil
+        if let served { MediaServer.stop(session: served.session) }
+        served = nil
+        servedLabel = nil
+    }
+
+    /// Picks the served film back up where it is, with new tracks: the server encodes them in.
+    private func reloadServed() {
+        guard let item = current else { return }
+        let at = time
+        persistProgress(force: true)
+        load(item, resumingAt: at > 0 ? at : nil)
     }
 
     /// Hand a file to VLC and reset everything that belongs to one playback.
@@ -196,8 +262,25 @@ final class PlayerModel: NSObject, ObservableObject {
         pendingSubtitle = Self.savedSubtitle(for: item) ?? stickySubtitle
         tracksSeenAt = nil
 
-        let media = VLCMedia(url: item.url)
-        if Self.isRemote(item.url) {
+        var source = item.url
+        if var served, served.itemID == item.id {
+            // Every load is a new encode on the server; the previous one is let go.
+            MediaServer.stop(session: served.session)
+            served.session = UUID().uuidString
+            self.served = served
+            if let url = served.stream.url(audio: served.audio, subtitle: served.subtitle,
+                                           bitrate: MediaServer.quality, session: served.session) {
+                source = url
+            }
+            audioTracks = served.stream.audio.map { MediaTrack(id: $0.index, name: $0.name) }
+            subtitleTracks = served.stream.subtitles.map { MediaTrack(id: $0.index, name: $0.name) }
+            currentAudioTrack = served.audio ?? -1
+            currentSubtitleTrack = served.subtitle ?? -1
+            pendingAudio = .automatic
+            pendingSubtitle = .automatic
+        }
+        let media = VLCMedia(url: source)
+        if source != item.url || Self.isRemote(item.url) {
             // VLC keeps about one second ahead for a file, which suits an internal disk. A film on a
             // NAS or another computer comes over Wi-Fi, where a moment's slowness then shows as a
             // stutter: keep ten seconds ahead instead, as streaming servers do.
@@ -374,6 +457,7 @@ final class PlayerModel: NSObject, ObservableObject {
         hudTask?.cancel()
         infoTask?.cancel()
         persistProgress(force: true)
+        endServed()
         playsWhenDrawableArrives = false
         lastDeliberateStop = .now
         player.stop()
@@ -436,6 +520,8 @@ final class PlayerModel: NSObject, ObservableObject {
     /// starts, and a second subtitle file can show up later still, so this
     /// runs on the state ticker rather than once at open time.
     private func refreshTracks() {
+        // A served film carries only the tracks asked for; the menus list the server's.
+        guard served == nil else { return }
         let audio = tracks(player.audioTrackIndexes, player.audioTrackNames)
         let subs = tracks(player.videoSubTitlesIndexes, player.videoSubTitlesNames)
         if audio != audioTracks { audioTracks = audio }
@@ -505,6 +591,18 @@ final class PlayerModel: NSObject, ObservableObject {
 
     /// Pick an audio track; the choice sticks for the rest of the queue.
     func selectAudioTrack(_ id: Int) {
+        if var choice = served {
+            guard id != choice.audio else { return }
+            choice.audio = id
+            served = choice
+            currentAudioTrack = id
+            let name = audioTracks.first { $0.id == id }?.name
+            stickyAudio = name.map { .named($0) } ?? .automatic
+            if let name, let current { Self.saveAudio(name, for: current) }
+            reloadServed()
+            showInfoHUD("Audio · " + (name.map(Self.displayName) ?? "Piste \(id)"))
+            return
+        }
         apply(audio: id)
         let name = audioTracks.first { $0.id == id }?.name
         stickyAudio = name.map { .named($0) } ?? .automatic
@@ -515,6 +613,19 @@ final class PlayerModel: NSObject, ObservableObject {
 
     /// Pick a subtitle track, or -1 for none; the choice sticks for the queue.
     func selectSubtitleTrack(_ id: Int) {
+        if var choice = served {
+            let wanted: Int? = id < 0 ? nil : id
+            guard wanted != choice.subtitle else { return }
+            choice.subtitle = wanted
+            served = choice
+            currentSubtitleTrack = id
+            let name = subtitleTracks.first { $0.id == id }?.name
+            stickySubtitle = id < 0 ? .off : (name.map { .named($0) } ?? .automatic)
+            if let current { Self.saveSubtitle(stickySubtitle, for: current) }
+            reloadServed()
+            showInfoHUD("Sous-titres · " + (id < 0 ? "Aucun" : name.map(Self.displayName) ?? "Piste \(id)"))
+            return
+        }
         apply(subtitle: id)
         if id < 0 {
             stickySubtitle = .off
@@ -810,7 +921,7 @@ final class PlayerModel: NSObject, ObservableObject {
         // later. Waiting is the whole of the fix -- reloading against a path
         // that is not there would burn the retry budget in twenty seconds and
         // put an error up for a disk already on its way back.
-        if !FileManager.default.fileExists(atPath: item.url.path) {
+        if served == nil && !FileManager.default.fileExists(atPath: item.url.path) {
             waitForFile(item, resumingAt: max(0, time - 3), reason: reason)
             return
         }

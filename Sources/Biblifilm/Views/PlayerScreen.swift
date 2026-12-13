@@ -198,6 +198,13 @@ struct PlayerScreen: View {
                 }
             }
             Spacer()
+            if let served = player.servedLabel {
+                Label(served, systemImage: "server.rack")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Capsule().fill(.black.opacity(0.45)))
+            }
         }
         .padding(16)
         .background(

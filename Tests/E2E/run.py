@@ -50,8 +50,11 @@ def make_samples():
     first = EP1
     subprocess.run(["swift", "-suppress-warnings", maker, first, str(SAMPLE_SECONDS)],
                    check=True, cwd=WORK)
-    for other in (EP2, FILM):
-        shutil.copy(first, other)
+    shutil.copy(first, EP2)
+    # A real film given through BIBLIFILM_E2E_FILM is only ever read: the sample goes to our own
+    # folder, never over it (an earlier version did exactly that).
+    if os.path.dirname(FILM) == MEDIA:
+        shutil.copy(first, FILM)
 
 
 class App:
@@ -366,6 +369,33 @@ def rewatch_resume():
         app.kill()
 
 
+def served():
+    """A film from a NAS, played through the media server: it plays in French, the audio can be
+    changed, and the viewing is kept. Needs BIBLIFILM_E2E_SERVER and BIBLIFILM_E2E_FILM."""
+    if not os.environ.get("BIBLIFILM_E2E_SERVER"):
+        print("  (pas de serveur : ignoré)")
+        return
+    support = os.path.join(WORK, "served")
+    app = App(support, [FILM])
+    try:
+        state = app.wait_until_time(3)
+        check(state.get("served"), f"not played through the server: {state}")
+        check("/master.m3u8" in state.get("media", ""), f"not the server's stream: {state.get('media')}")
+        tracks = dict(t.split("=", 1) for t in state["audioTracks"])
+        check("VFF" in tracks.get(str(state["currentAudio"]), ""), f"French not chosen: {state['currentAudio']} of {tracks}")
+        other = next(int(i) for i in tracks if int(i) != state["currentAudio"])
+        app.send(f"seek 60")
+        app.wait_until_time(61)
+        app.send(f"audio {other}")
+        state = app.wait_for(lambda s: s.get("currentAudio") == other and s.get("time", 0) > 61 and s.get("isPlaying"),
+                             "the other audio track, at the same moment", timeout=60)
+        print(f"  {state['served']} · audio {tracks[str(other)]} à {state['time']:.0f}s")
+        app.send("terminate")
+        app.wait_exit()
+    finally:
+        app.kill()
+
+
 def scrub_preview():
     """The seek-bar vignette shows the right still, and no hidden window.
 
@@ -401,7 +431,7 @@ def scrub_preview():
 
 SCENARIOS = [quit_menu, quit_keyboard, quit_fullscreen, quit_paused, quit_appleevent, sigterm, force_quit,
              close_window, escape, resume_after_quit, next_episode, end_of_file,
-             rewatch_resume, scrub_preview]
+             rewatch_resume, scrub_preview, served]
 
 
 def main():

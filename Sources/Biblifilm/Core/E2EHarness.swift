@@ -32,8 +32,17 @@ enum E2EHarness {
                              fileSize: 0, modified: .now)
         }
         guard let first = items.first else { return }
-        // Let SwiftUI put the window up first, as a click would.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        // BIBLIFILM_E2E_SERVER="adresse|utilisateur|mot de passe": play through that media server,
+        // as a film on a NAS would be.
+        let server = env["BIBLIFILM_E2E_SERVER"]?.components(separatedBy: "|")
+        Task { @MainActor in
+            if let server, server.count == 3 {
+                MediaServer.streamEverything = true
+                UserDefaults.standard.set(true, forKey: MediaServer.enabledKey)
+                _ = try? await MediaServer.signIn(address: server[0], user: server[1], password: server[2])
+            }
+            // Let SwiftUI put the window up first, as a click would.
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
             PlayerModel.shared.open(first, following: Array(items.dropFirst()))
         }
         writeState()
@@ -52,6 +61,7 @@ enum E2EHarness {
         case "preview":     if parts.count > 1, let f = Double(parts[1]) {
                                 ScrubPreview.active?.request(fraction: f)
                             }
+        case "audio":       if parts.count > 1, let id = Int(parts[1]) { player.selectAudioTrack(id) }
         case "terminate":   NSApp.terminate(nil)
         case "cmdq":        pressCommandQ()
         case "fullscreen":  PlayerModel.shared.drawable?.window?.toggleFullScreen(nil)
@@ -121,6 +131,10 @@ enum E2EHarness {
                     "canPlayNext": player.canPlayNext,
                     "preview": previewDigest() ?? "",
                     "strayWindows": strayWindowCount(),
+                    "served": player.servedLabel ?? "",
+                    "audioTracks": player.audioTracks.map { "\($0.id)=\($0.name)" },
+                    "currentAudio": player.currentAudioTrack,
+                    "media": player.player.media?.url?.absoluteString.components(separatedBy: "?").first ?? "",
                 ]
                 let url = AppSettings.supportDirectory.appendingPathComponent("e2e-state.json")
                 if let data = try? JSONSerialization.data(withJSONObject: state) {

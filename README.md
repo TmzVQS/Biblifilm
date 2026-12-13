@@ -93,6 +93,18 @@ son nom (le remake *Vendredi 13* de 2009). Pour corriger : clic droit sur un fil
 → **Ranger dans une saga…** (une saga existante, une nouvelle, ou aucune), ou,
 dans une saga, **Retirer de la saga**. Le choix est gardé d'une analyse à l'autre.
 
+### Lecture par le serveur (comme Jellyfin)
+
+Lire un film d'un NAS en Wi-Fi, c'est faire passer tout le fichier par le réseau (30 Mb/s pour un
+1080p, bien plus pour un remux 4K). Si un serveur Jellyfin tourne sur la machine qui garde les films,
+Biblifilm peut lui demander le film à un débit que le Wi-Fi supporte : Réglages → **Serveur**,
+« Rechercher » trouve le serveur, on se connecte avec son compte Jellyfin, puis on choisit la qualité
+(d'origine, 20, 8 ou 4 Mb/s). Biblifilm garde sa bibliothèque, ses jaquettes, ses sagas et son
+historique ; Jellyfin ne fournit que le flux. Les pistes audio et sous-titres restent au choix (le
+flux repart au même moment), le français d'abord. Si le serveur ne répond pas ou n'a pas le film, il
+est lu directement, comme avant. Les films doivent être dans une médiathèque de ce Jellyfin.
+Seules les parties stables de l'API de Jellyfin sont utilisées (connexion, liste, flux HLS).
+
 ## Nouveaux fichiers : rien à faire
 
 Le dossier est surveillé en continu (FSEvents, récursif). Un film ajouté pendant
