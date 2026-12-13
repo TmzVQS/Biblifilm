@@ -88,6 +88,11 @@ seul reste une vignette à part. Les fiches trouvées avant la 1.4.1 apprennent 
 saga une fois, en arrière-plan, sans perdre les corrections faites à la main.
 Nécessite une clé TMDB.
 
+Un film que TMDB ne range dans aucune saga la rejoint si son titre commence par
+son nom (le remake *Vendredi 13* de 2009). Pour corriger : clic droit sur un film
+→ **Ranger dans une saga…** (une saga existante, une nouvelle, ou aucune), ou,
+dans une saga, **Retirer de la saga**. Le choix est gardé d'une analyse à l'autre.
+
 ## Nouveaux fichiers : rien à faire
 
 Le dossier est surveillé en continu (FSEvents, récursif). Un film ajouté pendant

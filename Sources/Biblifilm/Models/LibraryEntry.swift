@@ -182,10 +182,36 @@ enum LibraryEntry: Identifiable, Hashable {
 
         var sagas: [String: [MediaItem]] = [:]
         var sagaOrder: [String] = []
-        for item in items where collections && item.kind == .movie {
-            guard let name = item.metadata?.collectionName, item.metadata?.matched == true else { continue }
+        func add(_ item: MediaItem, to name: String) {
             if sagas[name] == nil { sagaOrder.append(name) }
             sagas[name, default: []].append(item)
+        }
+        let overrides = collections ? SagaOverrides.all : [:]
+        var loose: [MediaItem] = []
+        for item in items where collections && item.kind == .movie {
+            // A choice made by hand wins: a saga, or "" for none.
+            if let chosen = overrides[item.parsed.showKey] {
+                if !chosen.isEmpty { add(item, to: chosen) }
+                continue
+            }
+            if let name = item.metadata?.collectionName, item.metadata?.matched == true {
+                add(item, to: SeasonGroup.sagaTitle(name))
+            } else {
+                loose.append(item)
+            }
+        }
+        // A film TMDB puts in no saga, but whose title starts with one that is here ("Vendredi 13",
+        // the 2009 remake), joins it.
+        let known = sagaOrder
+        for item in loose {
+            let title = SagaOverrides.fold(item.metadata?.matched == true ? item.metadata?.seriesTitle ?? item.parsed.title
+                                                                         : item.parsed.title)
+            if let saga = known.first(where: { name in
+                let n = SagaOverrides.fold(name)
+                return title == n || [" ", ":", ",", " -"].contains { title.hasPrefix(n + $0) }
+            }) {
+                add(item, to: saga)
+            }
         }
         let grouped = Set(sagas.filter { $0.value.count >= 2 }.values.flatMap { $0.map(\.id) })
 
@@ -217,7 +243,7 @@ enum LibraryEntry: Identifiable, Hashable {
         var result = singles
         for name in sagaOrder {
             guard let films = sagas[name], films.count >= 2 else { continue }
-            result.append(.season(SeasonGroup(seriesTitle: SeasonGroup.sagaTitle(name), season: nil, special: nil,
+            result.append(.season(SeasonGroup(seriesTitle: name, season: nil, special: nil,
                                               episodes: SeasonGroup.sortFilms(films), isCollection: true)))
         }
         for key in order {
@@ -226,5 +252,31 @@ enum LibraryEntry: Identifiable, Hashable {
             result.append(.season(group))
         }
         return result
+    }
+}
+
+/// Sagas chosen by hand, by film (its parsed title and year), kept across launches and rescans:
+/// a saga name, or "" for "in no saga".
+enum SagaOverrides {
+    static let key = "sagaOverrides"
+
+    static var all: [String: String] {
+        UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+
+    /// `saga` nil goes back to the automatic choice.
+    static func set(_ saga: String?, for item: MediaItem) {
+        var map = all
+        map[item.parsed.showKey] = saga?.trimmingCharacters(in: .whitespaces)
+        UserDefaults.standard.set(map, forKey: key)
+    }
+
+    static func hasOverride(_ item: MediaItem) -> Bool { all[item.parsed.showKey] != nil }
+
+    /// Case, accents and apostrophes do not matter when comparing titles.
+    static func fold(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr_FR"))
+            .replacingOccurrences(of: "’", with: "'")
+            .trimmingCharacters(in: .whitespaces)
     }
 }

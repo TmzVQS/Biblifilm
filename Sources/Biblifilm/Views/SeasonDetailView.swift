@@ -131,6 +131,11 @@ struct SeasonDetailView: View {
                     Divider()
                     Button("Ouvrir dans VLC") { model.openExternally(episode) }
                     Button("Afficher dans le Finder") { model.reveal(episode) }
+                    if group.isCollection {
+                        Divider()
+                        Button("Ranger dans une autre saga…") { model.sagaEditing = episode }
+                        Button("Retirer de la saga") { model.setSaga("", for: episode) }
+                    }
                     Divider()
                     Button("Rechercher les infos à nouveau") { model.refetch(episode) }
                 }

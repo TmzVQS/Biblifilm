@@ -54,6 +54,7 @@ struct RootView: View {
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
         .sheet(isPresented: $model.showingConnect) { ConnectSheet(model: model) }
+        .sheet(item: $model.sagaEditing) { item in SagaSheet(model: model, item: item) }
         // `--connect` opens it at launch (screenshots, checks).
         .onAppear { if CommandLine.arguments.contains("--connect") { model.showingConnect = true } }
         .alert("Erreur", isPresented: Binding(

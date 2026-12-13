@@ -49,4 +49,43 @@ final class MultiFolderTests: XCTestCase {
         XCTAssertEqual(entries.count, 3)
         XCTAssertEqual(LibraryEntry.build(from: [film("A", 1980, saga: "S"), film("B", 1981, saga: "S")], collections: false).count, 2)
     }
+
+    func testRemakeJoinsItsSagaAndHandChoicesWin() {
+        UserDefaults.standard.removeObject(forKey: SagaOverrides.key)
+        defer { UserDefaults.standard.removeObject(forKey: SagaOverrides.key) }
+        func film(_ file: String, _ title: String, _ year: Int, saga: String?) -> MediaItem {
+            let url = URL(fileURLWithPath: "/f/\(file).mkv")
+            var item = MediaItem(url: url, parsed: FilenameParser.parse(url: url), fileSize: 0, modified: .now)
+            item.metadata = MediaMetadata(seriesTitle: title, year: year, collectionName: saga)
+            return item
+        }
+        let first = film("Vendredi.13.1980", "Vendredi 13", 1980, saga: "Vendredi 13 - Saga")
+        let seventh = film("Vendredi.13.Un.Nouveau.Defi.1988", "Vendredi 13, chapitre 7 : Un nouveau défi", 1988, saga: "Vendredi 13 - Saga")
+        let remake = film("Friday.the.13th.2009", "Vendredi 13", 2009, saga: nil)
+        let other = film("Vendredis.de.Paris.2010", "Vendredis de Paris", 2010, saga: nil)
+        func sagas(_ items: [MediaItem]) -> [String: [Int]] {
+            var out: [String: [Int]] = [:]
+            for case .season(let g) in LibraryEntry.build(from: items) where g.isCollection {
+                out[g.seriesTitle] = g.episodes.compactMap { $0.metadata?.year }
+            }
+            return out
+        }
+        XCTAssertEqual(sagas([first, seventh, remake, other]), ["Vendredi 13": [1980, 1988, 2009]],
+                       "the remake joins, a film merely starting with the same letters does not")
+        SagaOverrides.set("", for: remake)
+        XCTAssertEqual(sagas([first, seventh, remake]), ["Vendredi 13": [1980, 1988]])
+        SagaOverrides.set("Mes slashers", for: remake)
+        SagaOverrides.set("Mes slashers", for: other)
+        XCTAssertEqual(sagas([first, seventh, remake, other]), ["Vendredi 13": [1980, 1988], "Mes slashers": [2009, 2010]])
+        SagaOverrides.set(nil, for: remake)
+        XCTAssertFalse(SagaOverrides.hasOverride(remake))
+    }
+
+    @MainActor
+    func testFrenchIsPreferredWhenNothingIsRemembered() throws {
+        let label = try XCTUnwrap(PlayerModel.preferredAudioLabel)
+        let wanted = try XCTUnwrap(TrackLanguage(label: label))
+        XCTAssertEqual(wanted.code, String((UserDefaults.standard.string(forKey: "preferredLanguage") ?? "fr-FR").prefix(2)))
+        XCTAssertEqual(TrackLanguage(label: "Français VFF AC3 5.1 - [French]")?.code, "fr")
+    }
 }

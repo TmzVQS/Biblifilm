@@ -36,6 +36,9 @@ final class ScrubPreview: NSObject, ObservableObject {
 
     private var url: URL?
     private var duration: Double = 0
+    /// The film is on a NAS or another computer: every seek crosses the network, so it gets far more
+    /// time, and a still that did not come is tried again later rather than given up on for good.
+    private var remote = false
 
     /// Seconds covered by one cached still.
     private var step: Double = 5
@@ -97,6 +100,7 @@ final class ScrubPreview: NSObject, ObservableObject {
 
         self.url = url
         self.duration = duration
+        remote = url.map { (try? $0.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false } ?? false
         // Around 240 stills across the film, never finer than five seconds:
         // fine enough that neighbouring positions look different, coarse
         // enough that a slow sweep reuses what is already decoded.
@@ -152,8 +156,9 @@ final class ScrubPreview: NSObject, ObservableObject {
 
         // A still that never arrives -- a seek that will not land, a stretch
         // of file VLC chokes on -- must not block every later one.
+        let patience: UInt64 = remote ? 40_000_000_000 : 14_000_000_000
         watchdog = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 14_000_000_000)
+            try? await Task.sleep(nanoseconds: patience)
             guard !Task.isCancelled else { return }
             self?.finish(bucket, image: nil)
         }
@@ -185,8 +190,12 @@ final class ScrubPreview: NSObject, ObservableObject {
                 image = decoded
                 isStale = false
             }
-        } else {
+        } else if !remote {
             missing.insert(bucket)
+        } else if bucket == wanted {
+            // Over the network, a miss is usually only slowness: leave it for the next pass of the
+            // pointer instead of retrying the same spot in a loop.
+            wanted = nil
         }
         pump()
     }
@@ -208,7 +217,7 @@ final class ScrubPreview: NSObject, ObservableObject {
         // while still showing the old picture.
         let target = position * duration * 1000
         var landed = false
-        for _ in 0..<100 {
+        for _ in 0..<(remote ? 1000 : 100) {   // 3 s on this Mac, 30 s across the network
             if Task.isCancelled { return nil }
             let now = player.time
             if now != before && abs(Double(now) - target) < 3000 { landed = true; break }
@@ -221,7 +230,7 @@ final class ScrubPreview: NSObject, ObservableObject {
         // the second one is taken. Software-decoded 4K AV1 can take well over
         // a second for that; everything else answers in about 0.1s.
         let start = player.frameCount
-        for _ in 0..<200 {
+        for _ in 0..<(remote ? 500 : 200) {
             if Task.isCancelled { return nil }
             if player.frameCount >= start + 2 { break }
             try? await Task.sleep(nanoseconds: 20_000_000)

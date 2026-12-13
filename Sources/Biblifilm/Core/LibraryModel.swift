@@ -153,6 +153,21 @@ final class LibraryModel: ObservableObject {
     @Published var showingConnect = false
     @Published private(set) var connecting: String?
     @Published var connectError: String?
+    /// The film whose saga is being chosen by hand.
+    @Published var sagaEditing: MediaItem?
+
+    /// Every saga in the library, for the "Ranger dans une saga" window.
+    var sagaNames: [String] {
+        var names = Set(items.compactMap { $0.metadata?.collectionName }.map(SeasonGroup.sagaTitle))
+        names.formUnion(SagaOverrides.all.values.filter { !$0.isEmpty })
+        return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    /// Puts a film in a saga ("" for none, nil for the automatic choice).
+    func setSaga(_ saga: String?, for item: MediaItem) {
+        SagaOverrides.set(saga, for: item)
+        objectWillChange.send()
+    }
     private var networkTimer: Timer?
     private var mountObservers: [NSObjectProtocol] = []
 

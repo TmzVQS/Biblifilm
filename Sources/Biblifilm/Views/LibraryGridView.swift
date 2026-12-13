@@ -192,6 +192,10 @@ struct LibraryGridView: View {
         Button(WatchStore.shared.isWatched(item) ? "Marquer comme non vu" : "Marquer comme vu") {
             WatchStore.shared.setWatched(!WatchStore.shared.isWatched(item), for: item)
         }
+        if item.kind == .movie {
+            Divider()
+            Button("Ranger dans une saga…") { model.sagaEditing = item }
+        }
         Divider()
         Button("Ouvrir dans VLC") { model.openExternally(item) }
         Button("Afficher dans le Finder") { model.reveal(item) }

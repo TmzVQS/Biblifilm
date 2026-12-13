@@ -188,6 +188,11 @@ final class PlayerModel: NSObject, ObservableObject {
         currentAudioTrack = -1
         currentSubtitleTrack = -1
         pendingAudio = Self.savedAudio(for: item).map { .named($0) } ?? stickyAudio
+        if pendingAudio == .automatic, let preferred = Self.preferredAudioLabel {
+            // Nothing chosen yet for this film or series: the language of the settings, rather than
+            // whatever track VLC lists first (often English in a "MULTi" release).
+            pendingAudio = .named(preferred)
+        }
         pendingSubtitle = Self.savedSubtitle(for: item) ?? stickySubtitle
         tracksSeenAt = nil
 
@@ -536,6 +541,16 @@ final class PlayerModel: NSObject, ObservableObject {
             guard let best else { return next }
             return next.1 > best.1 ? next : best
         }?.0
+    }
+
+    /// A label naming the language picked in the settings ("fr-FR" → French, the France dub first),
+    /// matched against the file's tracks like a remembered choice. Nil when the file has no such track
+    /// matters little: then nothing matches and VLC's own pick stays.
+    nonisolated static var preferredAudioLabel: String? {
+        let setting = UserDefaults.standard.string(forKey: "preferredLanguage") ?? "fr-FR"
+        let code = String(setting.prefix(2)).lowercased()
+        guard code.count == 2 else { return nil }
+        return code == "fr" && setting.uppercased().hasSuffix("FR") ? "VFF [fr]" : "[\(code)]"
     }
 
     // MARK: Remembered audio

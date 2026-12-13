@@ -29,6 +29,8 @@ MEDIA = os.path.join(WORK, "media")
 EP1 = os.path.join(MEDIA, "Testshow.S01E01.mp4")
 EP2 = os.path.join(MEDIA, "Testshow.S01E02.mp4")
 FILM = os.path.join(MEDIA, "Testfilm.2001.mp4")
+# A real film (on a NAS, an external disk…) for the film scenarios, instead of the generated sample.
+FILM = os.environ.get("BIBLIFILM_E2E_FILM") or FILM
 
 
 # ---------------------------------------------------------------- plumbing
