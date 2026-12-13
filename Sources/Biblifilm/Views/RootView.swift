@@ -113,7 +113,7 @@ struct RootView: View {
                 }
                 Divider()
                 Button("Analyser à nouveau") { model.rescan() }
-                    .disabled(model.libraryPath == nil)
+                    .disabled(!model.hasLibrary)
                 Button("Rechercher les infos manquantes") { model.fetchMetadata() }
                     .disabled(model.items.isEmpty)
             } label: {

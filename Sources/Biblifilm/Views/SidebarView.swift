@@ -62,7 +62,7 @@ struct SidebarView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "folder.badge.plus")
-                    Text(model.libraryPath == nil ? "Choisir un dossier…" : "Changer de dossier…")
+                    Text(model.hasLibrary ? "Ajouter un dossier…" : "Choisir un dossier…")
                         .lineLimit(1)
                     Spacer()
                 }

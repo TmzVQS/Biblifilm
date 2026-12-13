@@ -13,7 +13,8 @@ let package = Package(
             path: "Sources/Biblifilm",
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
-                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])
+                .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]),
+                .linkedFramework("NetFS")   // mounts the NAS share again when a library folder lives there
             ]
         ),
         // Run with Tests/run-unit.sh. The end-to-end scenarios live in Tests/E2E.

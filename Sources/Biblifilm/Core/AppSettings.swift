@@ -9,8 +9,13 @@ final class AppSettings: ObservableObject {
     @Published var tmdbAPIKey: String {
         didSet { defaults.set(tmdbAPIKey, forKey: Keys.tmdbKey) }
     }
-    @Published var libraryPath: String? {
-        didSet { defaults.set(libraryPath, forKey: Keys.libraryPath) }
+    /// Every folder the library is made of: local folders, other disks, NAS shares.
+    @Published var libraryPaths: [String] {
+        didSet { defaults.set(libraryPaths, forKey: Keys.libraryPaths) }
+    }
+    /// For a folder on a network share (a NAS): the share's address, to mount it again when it is missing.
+    @Published var remountURLs: [String: String] {
+        didSet { defaults.set(remountURLs, forKey: Keys.remountURLs) }
     }
     @Published var preferredLanguage: String {
         didSet { defaults.set(preferredLanguage, forKey: Keys.language) }
@@ -32,7 +37,9 @@ final class AppSettings: ObservableObject {
 
     private enum Keys {
         static let tmdbKey = "tmdbAPIKey"
-        static let libraryPath = "libraryPath"
+        static let libraryPath = "libraryPath"      // before 1.4.0: a single folder
+        static let libraryPaths = "libraryPaths"
+        static let remountURLs = "remountURLs"
         static let language = "preferredLanguage"
         static let includeAudio = "includeAudio"
         static let skipSmall = "skipSmallFiles"
@@ -49,7 +56,12 @@ final class AppSettings: ObservableObject {
             Keys.watchFolder: true
         ])
         tmdbAPIKey = defaults.string(forKey: Keys.tmdbKey) ?? ""
-        libraryPath = defaults.string(forKey: Keys.libraryPath)
+        if let paths = defaults.stringArray(forKey: Keys.libraryPaths) {
+            libraryPaths = paths
+        } else {
+            libraryPaths = defaults.string(forKey: Keys.libraryPath).map { [$0] } ?? []
+        }
+        remountURLs = defaults.dictionary(forKey: Keys.remountURLs) as? [String: String] ?? [:]
         preferredLanguage = defaults.string(forKey: Keys.language) ?? "fr-FR"
         includeAudio = defaults.bool(forKey: Keys.includeAudio)
         skipSmallFiles = defaults.bool(forKey: Keys.skipSmall)

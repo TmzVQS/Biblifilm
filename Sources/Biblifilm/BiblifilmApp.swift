@@ -20,11 +20,11 @@ struct BiblifilmApp: App {
             }
 
             CommandGroup(after: .newItem) {
-                Button("Choisir un dossier…") { model.chooseFolder() }
+                Button("Ajouter un dossier…") { model.chooseFolder() }
                     .keyboardShortcut("o", modifiers: .command)
                 Button("Analyser à nouveau") { model.rescan() }
                     .keyboardShortcut("r", modifiers: .command)
-                    .disabled(model.libraryPath == nil)
+                    .disabled(!model.hasLibrary)
             }
 
             CommandMenu("Lecture") {

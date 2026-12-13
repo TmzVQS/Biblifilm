@@ -10,11 +10,11 @@ struct LibraryGridView: View {
 
     var body: some View {
         Group {
-            if model.libraryPath == nil {
+            if !model.hasLibrary {
                 EmptyStateView(
                     symbol: "folder.badge.questionmark",
                     title: "Aucun dossier sélectionné",
-                    message: "Choisissez le dossier qui contient vos films et séries. Biblifilm l'analysera et retrouvera les titres et les jaquettes.",
+                    message: "Choisissez les dossiers qui contiennent vos films et séries : sur ce Mac, sur un disque ou sur un NAS. Biblifilm les analysera et retrouvera les titres et les jaquettes.",
                     actionTitle: "Choisir un dossier…") { model.chooseFolder() }
             } else if model.isScanning && model.items.isEmpty {
                 VStack(spacing: 14) {
@@ -38,7 +38,39 @@ struct LibraryGridView: View {
             }
         }
         .background(Theme.contentBackground)
-        .safeAreaInset(edge: .top, spacing: 0) { keyBanner }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                missingBanner
+                keyBanner
+            }
+        }
+    }
+
+    /// A library folder could not be read: a NAS not connected, a disk unplugged. Its films come back
+    /// on their own when it reappears; nothing is forgotten meanwhile.
+    @ViewBuilder
+    private var missingBanner: some View {
+        if !model.missingFolders.isEmpty, model.openedSeason == nil {
+            HStack(spacing: 11) {
+                Image(systemName: "externaldrive.badge.exclamationmark")
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.missingFolders.count == 1
+                         ? "Dossier indisponible : \(URL(fileURLWithPath: model.missingFolders[0]).lastPathComponent)"
+                         : "\(model.missingFolders.count) dossiers indisponibles")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text("Le NAS ou le disque n'est pas connecté. Ses films reviendront dès qu'il le sera.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Réessayer") { model.reconnect() }
+                    .controlSize(.small)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(.bar)
+        }
     }
 
     /// Films can't be identified at all without a TMDB key, so say so plainly
@@ -47,7 +79,7 @@ struct LibraryGridView: View {
     private var keyBanner: some View {
         let unmatched = model.counts[.unmatched] ?? 0
         if !settings.hasTMDBKey, unmatched > 0, !bannerDismissed,
-           model.libraryPath != nil, model.openedSeason == nil {
+           model.hasLibrary, model.openedSeason == nil {
             HStack(spacing: 11) {
                 Image(systemName: "key.horizontal.fill")
                     .foregroundStyle(Theme.accent)

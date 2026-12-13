@@ -49,7 +49,8 @@ whatever app macOS associates with them.
 ## First run
 
 1. Click **Choisir un dossier…** (bottom of the sidebar) and pick your media folder.
-   Subfolders are scanned too.
+   Subfolders are scanned too. Add as many folders as you like (**Ajouter un dossier…**,
+   or **Réglages → Général**), on this Mac, on other disks or on a NAS.
 2. Open **Réglages → Métadonnées** (⌘,) and paste a TMDB API key.
    Free from <https://www.themoviedb.org/settings/api>. Click **Tester la clé** to
    confirm it works.
@@ -57,6 +58,22 @@ whatever app macOS associates with them.
 Pasting a key is enough on its own: the app notices, forgets every recorded miss
 and re-runs those lookups automatically. Successful matches are kept, so it only
 retries what actually failed.
+
+## Plusieurs dossiers, et un NAS
+
+La bibliothèque peut réunir plusieurs dossiers : un sur le Mac, un sur un disque
+externe, un sur un NAS. Ils s'ajoutent et se retirent dans **Réglages → Général**
+(retirer un dossier ne supprime rien du disque). Un même fichier atteint par deux
+dossiers n'apparaît qu'une fois.
+
+Pour un NAS : connectez le partage dans le Finder (⌘K, `smb://…`, en gardant le
+mot de passe dans le trousseau), puis ajoutez son dossier. Biblifilm retient
+l'adresse du partage et le remonte tout seul au lancement s'il ne l'est pas
+(NetFS). Un dossier injoignable (NAS éteint, disque débranché) est signalé par un
+bandeau avec **Réessayer** ; ses films reviennent dès qu'il réapparaît, et
+l'historique de visionnage n'est jamais touché. Comme FSEvents ne voit pas les
+fichiers ajoutés au NAS par un autre ordinateur, les dossiers réseau sont aussi
+relus toutes les 5 minutes, et à chaque branchement de disque ou de partage.
 
 ## Nouveaux fichiers : rien à faire
 

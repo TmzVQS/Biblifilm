@@ -140,12 +140,17 @@ final class LibraryModel: ObservableObject {
             .store(in: &cancellables)
     }
 
-    var libraryPath: String? { settings.libraryPath }
+    var hasLibrary: Bool { !settings.libraryPaths.isEmpty }
 
     var libraryName: String {
-        guard let p = settings.libraryPath else { return "Bibliothèque" }
+        guard settings.libraryPaths.count == 1, let p = settings.libraryPaths.first else { return "Bibliothèque" }
         return URL(fileURLWithPath: p).lastPathComponent
     }
+
+    /// Library folders that could not be read at the last scan: a NAS not connected, a disk unplugged.
+    @Published private(set) var missingFolders: [String] = []
+    private var networkTimer: Timer?
+    private var mountObservers: [NSObjectProtocol] = []
 
     // MARK: - Derived collections
 
@@ -326,19 +331,78 @@ final class LibraryModel: ObservableObject {
 
     // MARK: - Folder choice
 
+    /// Adds one or more folders to the library: on this Mac, on another disk, or on a NAS share.
     func chooseFolder() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choisir"
-        panel.message = "Choisissez le dossier contenant vos films et séries"
-        if let current = settings.libraryPath {
-            panel.directoryURL = URL(fileURLWithPath: current)
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Ajouter"
+        panel.message = "Choisissez un ou plusieurs dossiers de films et séries (sur ce Mac, un disque ou un NAS)"
+        if let current = settings.libraryPaths.last {
+            panel.directoryURL = URL(fileURLWithPath: current).deletingLastPathComponent()
         }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        settings.libraryPath = url.path
+        guard panel.runModal() == .OK else { return }
+        addFolders(panel.urls)
+    }
+
+    func addFolders(_ urls: [URL]) {
+        var paths = settings.libraryPaths
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            // A folder already covered by another (or covering one) would list its films twice.
+            if paths.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) { continue }
+            paths.removeAll { $0.hasPrefix(path + "/") }
+            paths.append(path)
+            if let remote = Self.remountURL(for: url) { settings.remountURLs[path] = remote }
+        }
+        guard paths != settings.libraryPaths else { return }
+        settings.libraryPaths = paths
         rescan()
+    }
+
+    func removeFolder(_ path: String) {
+        settings.libraryPaths.removeAll { $0 == path }
+        settings.remountURLs[path] = nil
+        rescan()
+    }
+
+    /// The address of the network share holding `url` (smb://…), nil for a local disk.
+    nonisolated static func remountURL(for url: URL) -> String? {
+        let v = try? url.resourceValues(forKeys: [.volumeIsLocalKey, .volumeURLForRemountingKey])
+        guard v?.volumeIsLocal == false else { return nil }
+        return v?.volumeURLForRemounting?.absoluteString
+    }
+
+    nonisolated static func isAvailable(_ path: String) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
+    }
+
+    /// Mounts again the NAS shares of the missing folders, with the password saved in the keychain.
+    private func remountMissing(_ paths: [String]) async {
+        let shares = Set(paths.filter { !Self.isAvailable($0) }.compactMap { settings.remountURLs[$0] })
+        for share in shares {
+            guard let url = URL(string: share) else { continue }
+            await Task.detached { NetworkShare.mount(url) }.value
+        }
+    }
+
+    /// Scans every available folder; the same file reached twice is kept once.
+    nonisolated static func scanAll(_ paths: [String], options: LibraryScanner.Options,
+                                    progress: (@Sendable (Int) -> Void)? = nil) -> (items: [MediaItem], missing: [String]) {
+        var items: [MediaItem] = []
+        var seen = Set<String>()
+        var missing: [String] = []
+        for path in paths {
+            guard isAvailable(path) else { missing.append(path); continue }
+            let done = items.count
+            let found = LibraryScanner.scan(root: URL(fileURLWithPath: path), options: options,
+                                            progress: progress.map { p in { p(done + $0) } })
+            for item in found where seen.insert(item.id).inserted { items.append(item) }
+        }
+        items.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
+        return (items, missing)
     }
 
     // MARK: - Scanning
@@ -359,15 +423,19 @@ final class LibraryModel: ObservableObject {
     }
 
     func rescanIfNeeded() {
-        if items.isEmpty, settings.libraryPath != nil { rescan() }
+        if items.isEmpty, hasLibrary { rescan() }
     }
 
     func rescan() {
-        guard let path = settings.libraryPath else { return }
+        let paths = settings.libraryPaths
         scanTask?.cancel()
         metadataTask?.cancel()
-
-        let root = URL(fileURLWithPath: path)
+        guard !paths.isEmpty else {
+            items = []
+            missingFolders = []
+            watcher.stop()
+            return
+        }
         let options = LibraryScanner.Options(
             includeAudio: settings.includeAudio,
             skipSmallFiles: settings.skipSmallFiles)
@@ -387,13 +455,15 @@ final class LibraryModel: ObservableObject {
                 }
             }
 
-            let found = await Task.detached(priority: .userInitiated) { () -> [MediaItem] in
-                LibraryScanner.scan(root: root, options: options, progress: report)
+            await self.remountMissing(paths)
+            let (found, missing) = await Task.detached(priority: .userInitiated) {
+                Self.scanAll(paths, options: options, progress: report)
             }.value
 
             guard !Task.isCancelled else { return }
 
             self.items = found
+            self.missingFolders = missing
             self.isScanning = false
             self.scanProgress = ""
             self.dropStaleSelection()
@@ -407,14 +477,42 @@ final class LibraryModel: ObservableObject {
 
     // MARK: - Watching for new files
 
-    /// Watch the library folder so files added later appear on their own.
+    /// Watch the library folders so files added later appear on their own. FSEvents does not see
+    /// files added to a NAS by another computer, so network folders are also re-read every few minutes,
+    /// and the library is refreshed whenever a disk or share comes and goes.
     private func startWatching() {
         watcher.stop()
-        guard settings.watchFolder, let path = settings.libraryPath else { return }
-        watcher.start(path: path) { [weak self] in
+        networkTimer?.invalidate()
+        networkTimer = nil
+        installMountObservers()
+        guard settings.watchFolder else { return }
+        let paths = settings.libraryPaths.filter(Self.isAvailable)
+        watcher.start(paths: paths) { [weak self] in
             self?.scheduleRefresh()
         }
+        if settings.libraryPaths.contains(where: { settings.remountURLs[$0] != nil }) {
+            networkTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.refreshIncrementally() }
+            }
+        }
     }
+
+    private func installMountObservers() {
+        guard mountObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            mountObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.startWatching()
+                    self.scheduleRefresh()
+                }
+            })
+        }
+    }
+
+    /// Mounts the NAS again and re-reads the library (the "Réessayer" of the missing-folder banner).
+    func reconnect() { rescan() }
 
     func updateWatching() {
         if settings.watchFolder { startWatching() } else { watcher.stop() }
@@ -433,18 +531,19 @@ final class LibraryModel: ObservableObject {
     /// Re-walk the folder and merge, keeping metadata already resolved so the
     /// view doesn't flicker and nothing is looked up twice.
     func refreshIncrementally() {
-        guard let path = settings.libraryPath, !isScanning else { return }
-        let root = URL(fileURLWithPath: path)
+        let paths = settings.libraryPaths
+        guard !paths.isEmpty, !isScanning else { return }
         let options = LibraryScanner.Options(
             includeAudio: settings.includeAudio,
             skipSmallFiles: settings.skipSmallFiles)
 
         Task { [weak self] in
             guard let self else { return }
-            let found = await Task.detached(priority: .utility) { () -> [MediaItem] in
-                LibraryScanner.scan(root: root, options: options)
+            let (found, missing) = await Task.detached(priority: .utility) {
+                Self.scanAll(paths, options: options)
             }.value
             guard !Task.isCancelled else { return }
+            if missing != self.missingFolders { self.missingFolders = missing }
 
             let previous = Dictionary(self.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             var merged: [MediaItem] = []

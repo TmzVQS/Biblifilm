@@ -18,22 +18,41 @@ struct SettingsView: View {
             general.tabItem { Label("Général", systemImage: "gearshape") }
             metadata.tabItem { Label("Métadonnées", systemImage: "sparkle.magnifyingglass") }
         }
-        .frame(width: 480, height: 520)
+        .frame(width: 520, height: 600)
         .task { await refreshCacheInfo() }
     }
 
     private var general: some View {
         Form {
             Section {
-                LabeledContent("Dossier") {
-                    HStack {
-                        Text(settings.libraryPath ?? "Aucun")
-                            .lineLimit(1).truncationMode(.middle)
-                            .foregroundStyle(settings.libraryPath == nil ? .secondary : .primary)
-                        Spacer()
-                        Button("Choisir…") { model.chooseFolder() }
+                LabeledContent("Dossiers") {
+                    VStack(alignment: .trailing, spacing: 6) {
+                        if settings.libraryPaths.isEmpty {
+                            Text("Aucun").foregroundStyle(.secondary)
+                        }
+                        ForEach(settings.libraryPaths, id: \.self) { path in
+                            HStack(spacing: 6) {
+                                Image(systemName: settings.remountURLs[path] != nil ? "network"
+                                      : model.missingFolders.contains(path) ? "externaldrive.badge.exclamationmark" : "folder")
+                                    .foregroundStyle(model.missingFolders.contains(path) ? .orange : .secondary)
+                                    .help(settings.remountURLs[path] ?? path)
+                                Text(path)
+                                    .lineLimit(1).truncationMode(.middle)
+                                    .foregroundStyle(model.missingFolders.contains(path) ? .secondary : .primary)
+                                Button {
+                                    model.removeFolder(path)
+                                } label: {
+                                    Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Retirer ce dossier de la bibliothèque (rien n'est supprimé du disque)")
+                            }
+                        }
+                        Button("Ajouter…") { model.chooseFolder() }
                     }
                 }
+                Text("Un dossier peut être sur ce Mac, sur un disque ou sur un NAS : connectez d'abord le partage dans le Finder (⌘K), puis ajoutez son dossier. Biblifilm le reconnectera tout seul aux prochains lancements.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Inclure les fichiers audio", isOn: $settings.includeAudio)
                 Toggle("Ignorer les fichiers de moins de 20 Mo", isOn: $settings.skipSmallFiles)
                 Text("Évite d'importer les extraits, bandes-annonces et échantillons.")
@@ -46,7 +65,7 @@ struct SettingsView: View {
             }
             Section {
                 Button("Analyser à nouveau") { model.rescan() }
-                    .disabled(settings.libraryPath == nil)
+                    .disabled(settings.libraryPaths.isEmpty)
             }
             Section {
                 LabeledContent("VLC") {

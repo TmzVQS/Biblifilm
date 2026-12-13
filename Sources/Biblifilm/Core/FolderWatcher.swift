@@ -9,8 +9,9 @@ final class FolderWatcher {
 
     deinit { stopStream() }
 
-    /// Begin watching `path`. Replaces any previous watch.
-    func start(path: String, latency: TimeInterval = 2.0, handler: @escaping () -> Void) {
+    /// Begin watching `paths`. Replaces any previous watch.
+    func start(paths: [String], latency: TimeInterval = 2.0, handler: @escaping () -> Void) {
+        guard !paths.isEmpty else { return stop() }
         stop()
         self.handler = handler
 
@@ -29,7 +30,7 @@ final class FolderWatcher {
 
         guard let created = FSEventStreamCreate(
             kCFAllocatorDefault, callback, &context,
-            [path] as CFArray,
+            paths as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             latency, flags) else { return }
 
