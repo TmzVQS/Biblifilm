@@ -53,6 +53,9 @@ struct RootView: View {
         .frame(minWidth: 940, minHeight: 580)
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
+        .sheet(isPresented: $model.showingConnect) { ConnectSheet(model: model) }
+        // `--connect` opens it at launch (screenshots, checks).
+        .onAppear { if CommandLine.arguments.contains("--connect") { model.showingConnect = true } }
         .alert("Erreur", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } })

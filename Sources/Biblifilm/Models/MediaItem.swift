@@ -119,6 +119,12 @@ struct MediaMetadata: Codable, Hashable {
     var source: String?
     /// True when the provider matched something; false records a confirmed miss so we don't retry forever.
     var matched: Bool = true
+    /// A film's TMDB id, and the saga it belongs to ("Freddy - Saga"), when TMDB knows one.
+    var tmdbID: Int?
+    var collectionName: String?
+    var collectionPosterURL: String?
+    /// Set once TMDB has been asked about the saga: films cached before 1.4.1 lack it.
+    var collectionChecked: Bool?
 
     /// "S01E01 · One Cool Sweeper" style subtitle.
     var episodeCode: String? {
@@ -185,6 +191,10 @@ struct MediaItem: Identifiable, Hashable {
     /// Title for one row of a season's episode list.
     var episodeRowTitle: String {
         if let special = parsed.specialTitle, !special.isEmpty { return special }
+        // A film in a saga: its own title and year.
+        if kind == .movie, let m = metadata, m.matched, let title = m.seriesTitle, !title.isEmpty {
+            return m.year.map { "\(title) (\($0))" } ?? title
+        }
         if let m = metadata, m.matched, let ep = m.episodeTitle, !ep.isEmpty { return ep }
         return url.deletingPathExtension().lastPathComponent
     }

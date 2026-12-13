@@ -20,15 +20,19 @@ struct SeasonDetailView: View {
     /// "Reprendre l'épisode 4" when something is part-watched.
     private var seasonButtonTitle: String {
         let store = WatchStore.shared
+        let unit = group.isCollection ? "le film" : "l'épisode"
+        func number(_ item: MediaItem) -> Int {
+            group.isCollection ? (group.episodes.firstIndex(of: item) ?? 0) + 1 : item.episodeNumber ?? 1
+        }
         if let next = store.nextEpisode(in: group),
            store.resumePosition(for: next) != nil {
-            return "Reprendre l'épisode \(next.episodeNumber ?? 1)"
+            return "Reprendre \(unit) \(number(next))"
         }
         if store.watchedCount(in: group) > 0,
            let next = store.nextEpisode(in: group) {
-            return "Lire l'épisode \(next.episodeNumber ?? 1)"
+            return "Lire \(unit) \(number(next))"
         }
-        return "Lire la saison"
+        return group.isCollection ? "Lire la saga" : "Lire la saison"
     }
 
     private var header: some View {

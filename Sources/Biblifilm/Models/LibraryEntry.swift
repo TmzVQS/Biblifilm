@@ -7,15 +7,19 @@ struct SeasonGroup: Identifiable, Hashable {
     /// Set when this tile holds films/OAVs/bonus rather than numbered episodes.
     var special: SpecialKind?
     var episodes: [MediaItem]
+    /// A film saga (TMDB collection): `seriesTitle` is the saga, `episodes` its films in release order.
+    var isCollection = false
 
     var id: String {
+        if isCollection { return "c|\(seriesTitle)" }
         if let special { return "\(seriesTitle)|x\(special.bucketLabel)" }
         return "\(seriesTitle)|s\(season.map(String.init) ?? "?")"
     }
 
     /// The first episode that actually resolved artwork wins.
     var posterURL: String? {
-        episodes.compactMap { $0.metadata?.posterURL }.first
+        if isCollection, let poster = episodes.compactMap({ $0.metadata?.collectionPosterURL }).first { return poster }
+        return episodes.compactMap { $0.metadata?.posterURL }.first
     }
 
     var year: Int? { episodes.compactMap { $0.metadata?.year }.first }
@@ -29,6 +33,7 @@ struct SeasonGroup: Identifiable, Hashable {
     var latestModified: Date { episodes.map(\.modified).max() ?? .distantPast }
 
     var seasonLabel: String {
+        if isCollection { return "Saga" }
         if let special { return special.bucketLabel }
         guard let season else { return "Épisodes" }
         return "Saison \(season)"
@@ -36,6 +41,7 @@ struct SeasonGroup: Identifiable, Hashable {
 
     var subtitle: String {
         let n = episodes.count
+        if isCollection { return "Saga · \(n) films" }
         if special != nil {
             return "\(seasonLabel) · \(n) titre\(n > 1 ? "s" : "")"
         }
@@ -44,6 +50,24 @@ struct SeasonGroup: Identifiable, Hashable {
 
     var formattedSize: String {
         ByteCountFormatter.string(fromByteCount: totalSize, countStyle: .file)
+    }
+
+    /// A saga's films in release order, then by title.
+    static func sortFilms(_ items: [MediaItem]) -> [MediaItem] {
+        items.sorted { lhs, rhs in
+            let l = lhs.metadata?.year ?? lhs.parsed.year ?? Int.max
+            let r = rhs.metadata?.year ?? rhs.parsed.year ?? Int.max
+            return l != r ? l < r : lhs.displayTitle.localizedStandardCompare(rhs.displayTitle) == .orderedAscending
+        }
+    }
+
+    /// "Freddy - Saga" → "Freddy" ; "Vendredi 13 - Collection" → "Vendredi 13".
+    static func sagaTitle(_ name: String) -> String {
+        // TMDB writes "Freddy Krueger - Saga", sometimes with a no-break space or another dash.
+        let trimmed = name.replacingOccurrences(of: #"[\s\u00A0]*(?:[-–—:][\s\u00A0]*)?(?:Saga|Collection|La saga|La collection)$"#,
+                                                with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? name : trimmed
     }
 
     /// Episodes in playback order; specials by their own numbering.
@@ -109,7 +133,7 @@ enum LibraryEntry: Identifiable, Hashable {
     var kind: MediaKind {
         switch self {
         case .single(let item): return item.kind
-        case .season:           return .episode
+        case .season(let group): return group.isCollection ? .movie : .episode
         }
     }
 
@@ -149,13 +173,24 @@ enum LibraryEntry: Identifiable, Hashable {
         }
     }
 
-    /// Groups episodes by series + season; everything else stays standalone.
-    static func build(from items: [MediaItem]) -> [LibraryEntry] {
+    /// Groups episodes by series + season, and films by saga when at least two of a saga are there;
+    /// everything else stays standalone.
+    static func build(from items: [MediaItem], collections: Bool = true) -> [LibraryEntry] {
         var singles: [LibraryEntry] = []
         var buckets: [String: SeasonGroup] = [:]
         var order: [String] = []
 
+        var sagas: [String: [MediaItem]] = [:]
+        var sagaOrder: [String] = []
+        for item in items where collections && item.kind == .movie {
+            guard let name = item.metadata?.collectionName, item.metadata?.matched == true else { continue }
+            if sagas[name] == nil { sagaOrder.append(name) }
+            sagas[name, default: []].append(item)
+        }
+        let grouped = Set(sagas.filter { $0.value.count >= 2 }.values.flatMap { $0.map(\.id) })
+
         for item in items {
+            if grouped.contains(item.id) { continue }
             guard item.kind == .episode else {
                 singles.append(.single(item))
                 continue
@@ -180,6 +215,11 @@ enum LibraryEntry: Identifiable, Hashable {
         }
 
         var result = singles
+        for name in sagaOrder {
+            guard let films = sagas[name], films.count >= 2 else { continue }
+            result.append(.season(SeasonGroup(seriesTitle: SeasonGroup.sagaTitle(name), season: nil, special: nil,
+                                              episodes: SeasonGroup.sortFilms(films), isCollection: true)))
+        }
         for key in order {
             guard var group = buckets[key] else { continue }
             group.episodes = SeasonGroup.sortEpisodes(group.episodes)

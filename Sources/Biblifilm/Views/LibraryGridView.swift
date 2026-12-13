@@ -14,8 +14,13 @@ struct LibraryGridView: View {
                 EmptyStateView(
                     symbol: "folder.badge.questionmark",
                     title: "Aucun dossier sélectionné",
-                    message: "Choisissez les dossiers qui contiennent vos films et séries : sur ce Mac, sur un disque ou sur un NAS. Biblifilm les analysera et retrouvera les titres et les jaquettes.",
+                    message: "Choisissez les dossiers qui contiennent vos films et séries : sur ce Mac, sur un disque, ou sur un NAS ou un autre ordinateur (⌘K). Biblifilm les analysera et retrouvera les titres et les jaquettes.",
                     actionTitle: "Choisir un dossier…") { model.chooseFolder() }
+                .overlay(alignment: .bottom) {
+                    Button("Se connecter à un NAS ou un PC…") { model.showingConnect = true }
+                        .buttonStyle(.link)
+                        .padding(.bottom, 40)
+                }
             } else if model.isScanning && model.items.isEmpty {
                 VStack(spacing: 14) {
                     ProgressView().controlSize(.large)

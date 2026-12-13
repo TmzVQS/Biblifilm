@@ -175,6 +175,31 @@ actor MetadataService {
     }
 
     var cacheCount: Int { cache.count }
+
+    /// Films identified before sagas were read: asks TMDB for their saga, keeping everything else
+    /// (manual corrections included). Returns true when something changed.
+    func fillCollections(settings: MetadataSettings) async -> Bool {
+        guard let key = settings.tmdbKey, !key.isEmpty else { return false }
+        let provider = TMDBProvider(apiKey: key)
+        let pending = cache.filter { _, m in
+            m.matched && m.source == provider.name && m.season == nil && m.episode == nil && m.collectionChecked == nil
+        }
+        var changed = false
+        for (k, meta) in pending {
+            if Task.isCancelled { break }
+            guard let found = await provider.collection(of: meta, language: settings.language) else { continue }
+            var updated = meta
+            updated.collectionName = found.name
+            updated.collectionPosterURL = found.poster
+            updated.tmdbID = updated.tmdbID ?? found.id
+            updated.collectionChecked = true
+            cache[k] = updated
+            dirty = true
+            changed = true
+        }
+        if changed { flush() }
+        return changed
+    }
 }
 
 /// Immutable snapshot of settings, safe to pass into the actor.

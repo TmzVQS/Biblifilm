@@ -55,6 +55,13 @@ struct TMDBProvider: MetadataProvider {
         let vote_average: Double?
         let genres: [Genre]?
         let runtime: Int?
+        let belongs_to_collection: Collection?
+    }
+
+    private struct Collection: Decodable {
+        let id: Int
+        let name: String?
+        let poster_path: String?
     }
 
     private struct SeasonSummary: Decodable {
@@ -335,8 +342,33 @@ struct TMDBProvider: MetadataProvider {
             genres: detail?.genres?.map(\.name) ?? [],
             posterURL: image(detail?.poster_path ?? fallback?.poster_path, size: "w500"),
             stillURL: nil,
-            source: name
+            source: name,
+            tmdbID: id,
+            collectionName: detail?.belongs_to_collection?.name,
+            collectionPosterURL: image(detail?.belongs_to_collection?.poster_path, size: "w500"),
+            collectionChecked: detail != nil ? true : nil
         )
+    }
+
+    /// The saga of a film already identified (cached before sagas were read): by its id when known,
+    /// else by its exact title and year. Nil when TMDB cannot be reached; a film with no saga gets
+    /// an empty answer.
+    func collection(of meta: MediaMetadata, language: String) async -> (name: String?, poster: String?, id: Int?)? {
+        var id = meta.tmdbID
+        if id == nil, let title = meta.seriesTitle {
+            var query = ["query": title, "language": language, "include_adult": "false"]
+            if let y = meta.year { query["year"] = String(y) }
+            guard let results = try? await get(SearchResponse<MovieResult>.self, "/search/movie", query).results
+            else { return nil }
+            id = results.first {
+                ($0.title == title || $0.original_title == title)
+                    && (meta.year == nil || year(from: $0.release_date) == meta.year)
+            }?.id
+            guard id != nil else { return (nil, nil, nil) }
+        }
+        guard let id, let detail = try? await get(MovieDetail.self, "/movie/\(id)", ["language": language])
+        else { return nil }
+        return (detail.belongs_to_collection?.name, image(detail.belongs_to_collection?.poster_path, size: "w500"), id)
     }
 
     private func pickMovie(_ results: [MovieResult], want: ParsedName) -> MovieResult? {

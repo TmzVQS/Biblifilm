@@ -53,6 +53,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key>       <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key> <true/>
     <key>NSHumanReadableCopyright</key>      <string>Biblifilm</string>
+    <key>NSLocalNetworkUsageDescription</key> <string>Biblifilm cherche les NAS et ordinateurs du réseau qui partagent des films.</string>
+    <key>NSBonjourServices</key>             <array><string>_smb._tcp</string></array>
 </dict>
 </plist>
 PLIST

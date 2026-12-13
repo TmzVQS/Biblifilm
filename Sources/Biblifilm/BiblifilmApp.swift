@@ -22,6 +22,8 @@ struct BiblifilmApp: App {
             CommandGroup(after: .newItem) {
                 Button("Ajouter un dossier…") { model.chooseFolder() }
                     .keyboardShortcut("o", modifiers: .command)
+                Button("Se connecter à un NAS ou un PC…") { model.showingConnect = true }
+                    .keyboardShortcut("k", modifiers: .command)
                 Button("Analyser à nouveau") { model.rescan() }
                     .keyboardShortcut("r", modifiers: .command)
                     .disabled(!model.hasLibrary)

@@ -57,16 +57,29 @@ struct SidebarView: View {
     private var footer: some View {
         VStack(spacing: 6) {
             Divider().opacity(0.5)
-            Button {
-                model.chooseFolder()
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "folder.badge.plus")
-                    Text(model.hasLibrary ? "Ajouter un dossier…" : "Choisir un dossier…")
-                        .lineLimit(1)
-                    Spacer()
+            VStack(alignment: .leading, spacing: 7) {
+                Button {
+                    model.chooseFolder()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "folder.badge.plus").frame(width: 18)
+                        Text(model.hasLibrary ? "Ajouter un dossier…" : "Choisir un dossier…")
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                Button {
+                    model.showingConnect = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "network").frame(width: 18)
+                        Text("Se connecter à un NAS ou un PC…")
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
             }
             .buttonStyle(.plain)
             .font(.subheadline)

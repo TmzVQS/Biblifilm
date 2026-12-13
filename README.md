@@ -66,14 +66,27 @@ externe, un sur un NAS. Ils s'ajoutent et se retirent dans **Réglages → Gén�
 (retirer un dossier ne supprime rien du disque). Un même fichier atteint par deux
 dossiers n'apparaît qu'une fois.
 
-Pour un NAS : connectez le partage dans le Finder (⌘K, `smb://…`, en gardant le
-mot de passe dans le trousseau), puis ajoutez son dossier. Biblifilm retient
+Pour un NAS ou un autre ordinateur : **Se connecter à un NAS ou un PC…** (⌘K, en
+bas de la barre latérale). Biblifilm liste les appareils qui partagent des fichiers
+sur le réseau (Bonjour `_smb._tcp` : Mac, la plupart des NAS, PC Linux avec Samba),
+ou accepte un nom ou une adresse (un PC Windows qui ne s'annonce pas). macOS
+demande ensuite le nom et le mot de passe, puis le partage à ouvrir, avec ses
+fenêtres habituelles ; il ne reste qu'à choisir le dossier. Biblifilm retient
 l'adresse du partage et le remonte tout seul au lancement s'il ne l'est pas
 (NetFS). Un dossier injoignable (NAS éteint, disque débranché) est signalé par un
 bandeau avec **Réessayer** ; ses films reviennent dès qu'il réapparaît, et
 l'historique de visionnage n'est jamais touché. Comme FSEvents ne voit pas les
 fichiers ajoutés au NAS par un autre ordinateur, les dossiers réseau sont aussi
 relus toutes les 5 minutes, et à chaque branchement de disque ou de partage.
+
+## Sagas
+
+Les films d'une même saga (collection TMDB : *Freddy Krueger*, *Vendredi 13*,
+*Creed*…) sont réunis dans une vignette « Saga », comme les saisons d'une série,
+dans l'ordre de sortie. Il en faut au moins deux dans la bibliothèque ; un film
+seul reste une vignette à part. Les fiches trouvées avant la 1.4.1 apprennent leur
+saga une fois, en arrière-plan, sans perdre les corrections faites à la main.
+Nécessite une clé TMDB.
 
 ## Nouveaux fichiers : rien à faire
 

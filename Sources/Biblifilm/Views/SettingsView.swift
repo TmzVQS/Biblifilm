@@ -48,10 +48,13 @@ struct SettingsView: View {
                                 .help("Retirer ce dossier de la bibliothèque (rien n'est supprimé du disque)")
                             }
                         }
-                        Button("Ajouter…") { model.chooseFolder() }
+                        HStack {
+                            Button("Ajouter un dossier…") { model.chooseFolder() }
+                            Button("NAS ou PC…") { model.showingConnect = true }
+                        }
                     }
                 }
-                Text("Un dossier peut être sur ce Mac, sur un disque ou sur un NAS : connectez d'abord le partage dans le Finder (⌘K), puis ajoutez son dossier. Biblifilm le reconnectera tout seul aux prochains lancements.")
+                Text("Un dossier peut être sur ce Mac, sur un disque, ou sur un NAS ou un autre ordinateur (« NAS ou PC… »). Biblifilm s'y reconnecte tout seul aux lancements suivants.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Inclure les fichiers audio", isOn: $settings.includeAudio)
                 Toggle("Ignorer les fichiers de moins de 20 Mo", isOn: $settings.skipSmallFiles)

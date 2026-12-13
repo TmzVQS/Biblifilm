@@ -149,6 +149,10 @@ final class LibraryModel: ObservableObject {
 
     /// Library folders that could not be read at the last scan: a NAS not connected, a disk unplugged.
     @Published private(set) var missingFolders: [String] = []
+    /// The "Se connecter à un NAS ou un PC" window.
+    @Published var showingConnect = false
+    @Published private(set) var connecting: String?
+    @Published var connectError: String?
     private var networkTimer: Timer?
     private var mountObservers: [NSObjectProtocol] = []
 
@@ -234,7 +238,8 @@ final class LibraryModel: ObservableObject {
         let store = WatchStore.shared
         var dated: [(entry: LibraryEntry, lastPlayed: Date)] = []
 
-        for entry in LibraryEntry.build(from: items) {
+        // Films of a saga are resumed one by one, as before: a saga is not a series to work through.
+        for entry in LibraryEntry.build(from: items, collections: false) {
             switch entry {
             case .single(let item):
                 guard store.resumePosition(for: item) != nil,
@@ -379,13 +384,44 @@ final class LibraryModel: ObservableObject {
         return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
     }
 
-    /// Mounts again the NAS shares of the missing folders, with the password saved in the keychain.
-    private func remountMissing(_ paths: [String]) async {
+    /// Mounts again the NAS shares of the missing folders. At launch only a password saved in the
+    /// keychain is used; "Réessayer" lets macOS ask for it.
+    private func remountMissing(_ paths: [String], askUser: Bool = false) async {
         let shares = Set(paths.filter { !Self.isAvailable($0) }.compactMap { settings.remountURLs[$0] })
         for share in shares {
             guard let url = URL(string: share) else { continue }
-            await Task.detached { NetworkShare.mount(url) }.value
+            _ = await Task.detached { NetworkShare.mount(url, askUser: askUser) }.value
         }
+    }
+
+    /// Connects to a computer or NAS: macOS asks for the name and password and which share to open,
+    /// then the folder picker opens inside that share.
+    func connect(to server: URL) {
+        connecting = server.host
+        Task {
+            let result = await Task.detached { NetworkShare.mount(server, askUser: true) }.value
+            connecting = nil
+            guard result.ok, let share = result.mountPoints.first ?? Self.mountPoint(of: server) else {
+                connectError = "Connexion impossible à \(server.host ?? "cet appareil"). Vérifiez le nom, le mot de passe, et que le partage de fichiers est activé sur l'autre appareil."
+                return
+            }
+            showingConnect = false
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = true
+            panel.directoryURL = share
+            panel.prompt = "Ajouter"
+            panel.message = "Choisissez les dossiers de films et séries sur « \(share.lastPathComponent) »"
+            if panel.runModal() == .OK { addFolders(panel.urls) }
+        }
+    }
+
+    /// Where a share is mounted already, if it is (a second connection returns no new mount point).
+    nonisolated static func mountPoint(of server: URL) -> URL? {
+        guard let share = server.pathComponents.dropFirst().first else { return nil }
+        let candidate = URL(fileURLWithPath: "/Volumes/\(share)", isDirectory: true)
+        return isAvailable(candidate.path) ? candidate : nil
     }
 
     /// Scans every available folder; the same file reached twice is kept once.
@@ -472,6 +508,7 @@ final class LibraryModel: ObservableObject {
             await self.applyCachedMetadata()
             if self.settings.autoFetchMetadata { self.fetchMetadata() }
             self.startWatching()
+            await self.fillCollections()
         }
     }
 
@@ -511,8 +548,15 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    /// Mounts the NAS again and re-reads the library (the "Réessayer" of the missing-folder banner).
-    func reconnect() { rescan() }
+    /// Mounts the NAS again, letting macOS ask for the password, and re-reads the library
+    /// (the "Réessayer" of the missing-folder banner).
+    func reconnect() {
+        let paths = settings.libraryPaths
+        Task {
+            await remountMissing(paths, askUser: true)
+            rescan()
+        }
+    }
 
     func updateWatching() {
         if settings.watchFolder { startWatching() } else { watcher.stop() }
@@ -578,6 +622,15 @@ final class LibraryModel: ObservableObject {
                 self.items[index].lookupFailed = false
             }
             self.fetchMetadata()
+        }
+    }
+
+    /// Films cached before 1.4.1 learn their saga once, in the background.
+    private func fillCollections() async {
+        let snapshot = MetadataSettings(tmdbKey: settings.hasTMDBKey ? settings.tmdbAPIKey : nil,
+                                        language: settings.preferredLanguage)
+        if await MetadataService.shared.fillCollections(settings: snapshot) {
+            await applyCachedMetadata()
         }
     }
 
