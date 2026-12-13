@@ -196,7 +196,15 @@ final class PlayerModel: NSObject, ObservableObject {
         pendingSubtitle = Self.savedSubtitle(for: item) ?? stickySubtitle
         tracksSeenAt = nil
 
-        player.media = VLCMedia(url: item.url)
+        let media = VLCMedia(url: item.url)
+        if Self.isRemote(item.url) {
+            // VLC keeps about one second ahead for a file, which suits an internal disk. A film on a
+            // NAS or another computer comes over Wi-Fi, where a moment's slowness then shows as a
+            // stutter: keep ten seconds ahead instead, as streaming servers do.
+            media.addOption(":file-caching=\(Self.remoteCachingMs)")
+            media.addOption(":network-caching=\(Self.remoteCachingMs)")
+        }
+        player.media = media
         pendingResume = resume
 
         // The video surface only exists once `current` is set: SwiftUI builds
@@ -551,6 +559,13 @@ final class PlayerModel: NSObject, ObservableObject {
         let code = String(setting.prefix(2)).lowercased()
         guard code.count == 2 else { return nil }
         return code == "fr" && setting.uppercased().hasSuffix("FR") ? "VFF [fr]" : "[\(code)]"
+    }
+
+    static let remoteCachingMs = 10_000
+
+    /// The file lives on a network share (NAS, another computer), not on a disk of this Mac.
+    nonisolated static func isRemote(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false
     }
 
     // MARK: Remembered audio

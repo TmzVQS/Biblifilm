@@ -46,7 +46,12 @@ final class FrameGrabber: @unchecked Sendable {
         else { return nil }
 
         // Pictures only: no sound, no subtitles burnt into the stills.
-        for option in [":no-audio", ":no-spu", ":no-sub-autodetect-file"] {
+        var options = [":no-audio", ":no-spu", ":no-sub-autodetect-file"]
+        // Across the network, keep this player from reading far ahead: only the film needs that.
+        if (try? url.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false {
+            options.append(":file-caching=300")
+        }
+        for option in options {
             option.withCString { vlc.mediaAddOption(media, $0) }
         }
         guard let player = vlc.playerNew(media) else {

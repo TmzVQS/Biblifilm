@@ -106,7 +106,9 @@ final class ScrubPreview: NSObject, ObservableObject {
         // enough that a slow sweep reuses what is already decoded.
         step = duration > 0 ? max(5, duration / 240) : 5
 
-        if url != nil && duration > 0 && player == nil { scheduleWarmUp() }
+        // Over the network the warm-up would read the file a second time while the film fills its
+        // buffer: the stills wait until someone actually points at the bar.
+        if url != nil && duration > 0 && player == nil && !remote { scheduleWarmUp() }
     }
 
     /// Ask for the still at `fraction` of the film; the answer lands on
