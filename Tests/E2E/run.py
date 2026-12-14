@@ -29,6 +29,10 @@ MEDIA = os.path.join(WORK, "media")
 EP1 = os.path.join(MEDIA, "Testshow.S01E01.mp4")
 EP2 = os.path.join(MEDIA, "Testshow.S01E02.mp4")
 FILM = os.path.join(MEDIA, "Testfilm.2001.mp4")
+# Two episodes of different lengths, so one's length showing up on the other is caught.
+LONG_EP = os.path.join(MEDIA, "Slowshow.S01E01.mp4")
+SHORT_EP = os.path.join(MEDIA, "Slowshow.S01E02.mp4")
+SHORT_SECONDS = 24
 # A real film (on a NAS, an external disk…) for the film scenarios, instead of the generated sample.
 FILM = os.environ.get("BIBLIFILM_E2E_FILM") or FILM
 
@@ -51,6 +55,9 @@ def make_samples():
     subprocess.run(["swift", "-suppress-warnings", maker, first, str(SAMPLE_SECONDS)],
                    check=True, cwd=WORK)
     shutil.copy(first, EP2)
+    shutil.copy(first, LONG_EP)
+    subprocess.run(["swift", "-suppress-warnings", maker, SHORT_EP, str(SHORT_SECONDS)],
+                   check=True, cwd=WORK)
     # A real film given through BIBLIFILM_E2E_FILM is only ever read: the sample goes to our own
     # folder, never over it (an earlier version did exactly that).
     if os.path.dirname(FILM) == MEDIA:
@@ -60,7 +67,7 @@ def make_samples():
 class App:
     """One launch of the app, against its own data folder."""
 
-    def __init__(self, support, play):
+    def __init__(self, support, play, extra_env=None):
         self.support = support
         os.makedirs(support, exist_ok=True)
         # A state left by the previous launch would answer the first wait.
@@ -70,7 +77,7 @@ class App:
             pass
         env = dict(os.environ,
                    BIBLIFILM_SUPPORT_DIR=support,
-                   BIBLIFILM_E2E_PLAY="|".join(play))
+                   BIBLIFILM_E2E_PLAY="|".join(play), **(extra_env or {}))
         self.log = open(os.path.join(support, "stdout.log"), "ab")
         self.proc = subprocess.Popen([BINARY], env=env, stdout=self.log,
                                      stderr=subprocess.STDOUT)
@@ -294,7 +301,7 @@ def resume_after_quit():
 
 
 def next_episode():
-    """The 'épisode suivant' button counts the episode as seen."""
+    """The 'épisode suivant' button leaves a half-watched episode to resume, not seen."""
     support = os.path.join(WORK, "next_episode")
     app = App(support, [EP1, EP2])
     try:
@@ -307,9 +314,78 @@ def next_episode():
         app.kill()
     records = app.records()
     first = records.get(EP1, {})
-    check(first.get("watched") is True, f"episode 1 not marked seen: {first}")
-    check(not resumable(first), f"episode 1 still offered for resume: {first}")
+    check(first.get("watched") is not True, f"episode 1 marked seen after 5s of it: {first}")
+    check(resumable(first), f"episode 1 not offered for resume: {first}")
     check(resumable(records.get(EP2)), f"episode 2 position lost: {records.get(EP2)}")
+
+
+def next_in_credits():
+    """'Épisode suivant' in the credits (past 92 %) does count the episode as seen."""
+    support = os.path.join(WORK, "next_in_credits")
+    app = App(support, [EP1, EP2])
+    try:
+        app.wait_until_time(2, EP1)
+        app.wait_for(lambda s: s.get("duration", 0) > 0, "duration")
+        app.send(f"seek {SAMPLE_SECONDS - 2.5}")
+        app.wait_until_time(SAMPLE_SECONDS - 2.4, EP1)
+        app.send("next")
+        app.wait_until_time(2, EP2)
+        app.send("terminate")
+        app.wait_exit()
+    finally:
+        app.kill()
+    first = app.records().get(EP1, {})
+    check(first.get("watched") is True, f"episode 1 not seen after skipping its credits: {first}")
+
+
+def check_short_episode(records, played_seconds):
+    """The second episode carries its own length and nothing of the first's."""
+    second = records.get(SHORT_EP, {})
+    check(abs(second.get("duration", 0) - SHORT_SECONDS) < 1.5,
+          f"episode 2 recorded with a length of {second.get('duration')}s instead of {SHORT_SECONDS}s: {second}")
+    check(second.get("watched") is not True, f"episode 2 marked seen after {played_seconds}s of it: {second}")
+    check(second.get("position", 0) <= played_seconds + 3,
+          f"episode 2 at {second.get('position')}s after {played_seconds}s of it: {second}")
+
+
+SLOW_SERVER = {"BIBLIFILM_E2E_LOOKUP_DELAY": "2"}
+
+
+def next_slow_server():
+    """'Épisode suivant' while the server takes its time: the next episode gets its own length."""
+    support = os.path.join(WORK, "next_slow_server")
+    app = App(support, [LONG_EP, SHORT_EP], SLOW_SERVER)
+    try:
+        app.wait_until_time(20, LONG_EP)
+        app.send("next")
+        state = app.wait_until_time(3, SHORT_EP)
+        check(abs(state["duration"] - SHORT_SECONDS) < 1.5,
+              f"player shows a length of {state['duration']}s for a {SHORT_SECONDS}s episode")
+        app.send("terminate")
+        app.wait_exit()
+    finally:
+        app.kill()
+    check_short_episode(app.records(), 4)
+
+
+def end_slow_server():
+    """An episode rolling over while the server takes its time: the next one is neither seen nor skipped."""
+    support = os.path.join(WORK, "end_slow_server")
+    app = App(support, [LONG_EP, SHORT_EP], SLOW_SERVER)
+    try:
+        app.wait_until_time(2, LONG_EP)
+        app.wait_for(lambda s: s.get("duration", 0) > 0, "duration")
+        app.send(f"seek {SAMPLE_SECONDS - 4}")
+        state = app.wait_until_time(3, SHORT_EP)
+        check(abs(state["duration"] - SHORT_SECONDS) < 1.5,
+              f"player shows a length of {state['duration']}s for a {SHORT_SECONDS}s episode")
+        app.send("terminate")
+        app.wait_exit()
+    finally:
+        app.kill()
+    records = app.records()
+    check(records.get(LONG_EP, {}).get("watched") is True, f"episode 1 not seen at its end: {records.get(LONG_EP)}")
+    check_short_episode(records, 4)
 
 
 def end_of_file():
@@ -430,7 +506,8 @@ def scrub_preview():
 
 
 SCENARIOS = [quit_menu, quit_keyboard, quit_fullscreen, quit_paused, quit_appleevent, sigterm, force_quit,
-             close_window, escape, resume_after_quit, next_episode, end_of_file,
+             close_window, escape, resume_after_quit, next_episode, next_in_credits, end_of_file,
+             next_slow_server, end_slow_server,
              rewatch_resume, scrub_preview, served]
 
 

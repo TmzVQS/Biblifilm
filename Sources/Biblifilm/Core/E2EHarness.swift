@@ -35,6 +35,10 @@ enum E2EHarness {
         // BIBLIFILM_E2E_SERVER="adresse|utilisateur|mot de passe": play through that media server,
         // as a film on a NAS would be.
         let server = env["BIBLIFILM_E2E_SERVER"]?.components(separatedBy: "|")
+        // BIBLIFILM_E2E_LOOKUP_DELAY=seconds: a server that is slow to answer, then unavailable.
+        if let delay = env["BIBLIFILM_E2E_LOOKUP_DELAY"].flatMap(Double.init) {
+            PlayerModel.e2eLookupDelay = delay
+        }
         Task { @MainActor in
             if let server, server.count == 3 {
                 MediaServer.streamEverything = true

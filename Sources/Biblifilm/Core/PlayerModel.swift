@@ -82,6 +82,11 @@ final class PlayerModel: NSObject, ObservableObject {
     }
     private var served: Served?
     private var serverLookup: Task<Void, Never>?
+    #if DEBUG
+    /// End-to-end tests only: every file goes through the wait for the server, which then answers
+    /// "unavailable" after this many seconds -- the time a real server takes over Wi-Fi.
+    nonisolated(unsafe) static var e2eLookupDelay: Double = 0
+    #endif
     /// Shown in the player while the film comes from the server.
     @Published private(set) var servedLabel: String?
     /// True once real playback has been observed for the current file.
@@ -171,6 +176,17 @@ final class PlayerModel: NSObject, ObservableObject {
     private func start(_ item: MediaItem, fromStart: Bool) {
         persistProgress(force: true)
 
+        // The previous file stops here, not when the next one loads. With a media server to ask
+        // first, loading comes a few seconds later, and until then the old file kept playing
+        // under the new episode's name: its clock and its length were taken for the new one's.
+        // The new episode then played with the old one's length -- a bar full before the end,
+        // "seen" too early -- and, at the end of a file, its last frame passed for the new
+        // episode's end, which marked it seen and skipped it.
+        lastDeliberateStop = .now
+        freshEngine()
+        hasPlayed = false
+        pendingResume = nil
+
         current = item
         time = 0
         duration = 0
@@ -181,7 +197,11 @@ final class PlayerModel: NSObject, ObservableObject {
 
         let resume = fromStart ? nil : WatchStore.shared.resumePosition(for: item)
         endServed()
-        guard MediaServer.shouldStream(item.url) else {
+        var asksServer = MediaServer.shouldStream(item.url)
+        #if DEBUG
+        if Self.e2eLookupDelay > 0 { asksServer = true }
+        #endif
+        guard asksServer else {
             load(item, resumingAt: resume)
             return
         }
@@ -190,7 +210,15 @@ final class PlayerModel: NSObject, ObservableObject {
         serverLookup = Task { [weak self] in
             var problem: String?
             var stream: MediaServer.Stream?
-            do { stream = try await MediaServer.stream(for: item.url) } catch { problem = error.localizedDescription }
+            #if DEBUG
+            if Self.e2eLookupDelay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(Self.e2eLookupDelay * 1_000_000_000))
+                problem = "serveur simulé"
+            }
+            #endif
+            if problem == nil {
+                do { stream = try await MediaServer.stream(for: item.url) } catch { problem = error.localizedDescription }
+            }
             guard let self, !Task.isCancelled, self.current?.id == item.id else { return }
             if let stream {
                 self.served = self.serve(item, stream)
@@ -434,15 +462,14 @@ final class PlayerModel: NSObject, ObservableObject {
         showInfoHUD(label.isEmpty ? "Épisode suivant" : "À suivre · " + label)
     }
 
-    /// The "next episode" button: the viewer is done with this one, wherever
-    /// they left it, so it counts as seen -- the credits are what gets skipped.
+    /// The "next episode" button. The episode left behind keeps the spot it
+    /// was at: seen once into its credits (`WatchRecord.completionThreshold`,
+    /// applied as the switch records the position), otherwise there to be
+    /// resumed. It used to count as seen wherever it was left, which filled
+    /// its bar and lost the spot of an episode skipped half way.
     func skipToNext() {
-        guard let finished = current, !queue.isEmpty else { return }
-        // After the switch, not before: starting the next file records the
-        // position reached in this one, which would otherwise land on top of
-        // the "seen" mark and leave it half-watched.
+        guard current != nil, !queue.isEmpty else { return }
         playNext()
-        WatchStore.shared.setWatched(true, for: finished)
     }
 
     /// Leave the player and go back to the library.
@@ -808,9 +835,12 @@ final class PlayerModel: NSObject, ObservableObject {
             hasPlayed = true
             openWatchdog?.cancel()
         }
-        if duration <= 0 {
-            let length = player.media?.length.intValue ?? 0
-            if length > 0 { duration = Double(length) / 1000.0 }
+        // The engine's own length wins over whatever was known before: a length that no longer
+        // matches the file must not survive a whole episode.
+        let length = player.media?.length.intValue ?? 0
+        if length > 0 {
+            let engineDuration = Double(length) / 1000.0
+            if abs(engineDuration - duration) > 0.5 { duration = engineDuration }
         }
         // Seeking is only possible once VLC knows the stream; do it on the
         // first tick rather than immediately after play().

@@ -218,8 +218,10 @@ La file d'attente d'un épisode vient toujours de sa **saison entière**, jamais
 de ce qui est affiché : sous « Reprendre », une tuile ne contient que les
 épisodes en cours, et lancer la lecture depuis là ne donnait donc aucune suite.
 
-Un épisode est considéré comme vu au-delà de 92 % (le reste, c'est le générique),
-et la reprise est proposée dès 5 secondes de lecture. La position part du moteur
+Un épisode est considéré comme vu au-delà de 92 % (le reste, c'est le générique) ;
+le bouton « Épisode suivant » suit la même règle : passé avant le générique,
+l'épisode garde sa position pour être repris (le menu contextuel le marque vu
+à la main). La reprise est proposée dès 5 secondes de lecture. La position part du moteur
 lui-même (pas d'un compteur mis à jour par notifications), elle est écrite au
 maximum toutes les 2 secondes et seulement si elle a bougé — et une dernière
 fois en quittant l'app, sinon un ⌘Q en pleine lecture perdait jusqu'à deux
