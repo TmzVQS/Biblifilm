@@ -513,8 +513,9 @@ final class LibraryModel: ObservableObject {
 
             guard !Task.isCancelled else { return }
 
-            self.items = found
+            self.items = found + self.kept(from: missing, besides: found)
             self.missingFolders = missing
+            self.retryWhileMissing()
             self.isScanning = false
             self.scanProgress = ""
             self.dropStaleSelection()
@@ -549,9 +550,39 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    /// The films of a folder that is out of reach for now stay in the library -- a NAS share that drops
+    /// for a minute should not empty the shelves. Playing one waits for the share to come back.
+    private func kept(from missing: [String], besides found: [MediaItem]) -> [MediaItem] {
+        guard !missing.isEmpty else { return [] }
+        let present = Set(found.map(\.id))
+        return items.filter { item in
+            !present.contains(item.id) && missing.contains { item.url.path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
+        }
+    }
+
+    /// While a network folder is missing, try again every 30 seconds rather than every five minutes.
+    private func retryWhileMissing() {
+        retryTask?.cancel()
+        guard !missingFolders.isEmpty,
+              missingFolders.contains(where: { settings.remountURLs[$0] != nil }) else { return }
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard !Task.isCancelled else { return }
+            self?.refreshIncrementally()
+        }
+    }
+    private var retryTask: Task<Void, Never>?
+
     private func installMountObservers() {
         guard mountObservers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
+        // Waking up is when shares are found dropped: reconnect once the Wi-Fi is back.
+        mountObservers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                self?.refreshIncrementally()
+            }
+        })
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             mountObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
@@ -598,11 +629,15 @@ final class LibraryModel: ObservableObject {
 
         Task { [weak self] in
             guard let self else { return }
-            let (found, missing) = await Task.detached(priority: .utility) {
+            // A share that dropped (the Mac asleep, the Wi-Fi gone a moment) is mounted again quietly.
+            await self.remountMissing(paths)
+            var (found, missing) = await Task.detached(priority: .utility) {
                 Self.scanAll(paths, options: options)
             }.value
             guard !Task.isCancelled else { return }
             if missing != self.missingFolders { self.missingFolders = missing }
+            found += self.kept(from: missing, besides: found)
+            self.retryWhileMissing()
 
             let previous = Dictionary(self.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             var merged: [MediaItem] = []

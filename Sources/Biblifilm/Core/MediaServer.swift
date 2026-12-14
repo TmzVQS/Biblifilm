@@ -45,7 +45,14 @@ enum MediaServer {
     /// Whether `url` should be played through the server: only films read across the network --
     /// a file on a disk of this Mac plays best as it is.
     static func shouldStream(_ url: URL) -> Bool {
-        isEnabled && isSignedIn && (PlayerModel.isRemote(url) || streamEverything)
+        isEnabled && isSignedIn && (PlayerModel.isRemote(url) || onNetworkFolder(url) || streamEverything)
+    }
+
+    /// In a library folder that comes from a share -- even while the share is not mounted, which is
+    /// exactly when the server is the only way to the film.
+    static func onNetworkFolder(_ url: URL) -> Bool {
+        let shares = defaults.dictionary(forKey: "remountURLs") as? [String: String] ?? [:]
+        return shares.keys.contains { url.path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
     }
 
     /// End-to-end tests only: a local file is played through the server as if it were on a NAS.
