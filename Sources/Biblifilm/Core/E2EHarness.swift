@@ -35,6 +35,14 @@ enum E2EHarness {
         // BIBLIFILM_E2E_SERVER="adresse|utilisateur|mot de passe": play through that media server,
         // as a film on a NAS would be.
         let server = env["BIBLIFILM_E2E_SERVER"]?.components(separatedBy: "|")
+        // BIBLIFILM_E2E_SERVER_TOKEN="adresse|id utilisateur|jeton": the same, with a session already open.
+        if let session = env["BIBLIFILM_E2E_SERVER_TOKEN"]?.components(separatedBy: "|"), session.count == 3 {
+            MediaServer.streamEverything = true
+            MediaServer.e2eToken = session[2]
+            UserDefaults.standard.set(true, forKey: MediaServer.enabledKey)
+            UserDefaults.standard.set(session[0], forKey: MediaServer.addressKey)
+            UserDefaults.standard.set(session[1], forKey: MediaServer.userIdKey)
+        }
         // BIBLIFILM_E2E_LOOKUP_DELAY=seconds: a server that is slow to answer, then unavailable.
         if let delay = env["BIBLIFILM_E2E_LOOKUP_DELAY"].flatMap(Double.init) {
             PlayerModel.e2eLookupDelay = delay

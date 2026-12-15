@@ -70,7 +70,15 @@ enum MediaServer {
 
     private static let keychainService = "Biblifilm · serveur multimédia"
 
+    #if DEBUG
+    /// End-to-end tests only: a session token given directly, kept in memory, never in the Keychain.
+    nonisolated(unsafe) static var e2eToken: String?
+    #endif
+
     static var token: String? {
+        #if DEBUG
+        if let e2eToken { return e2eToken }
+        #endif
         var query = baseQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne

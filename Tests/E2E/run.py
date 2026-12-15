@@ -472,6 +472,78 @@ def served():
         app.kill()
 
 
+SERVED_EPISODES = [p for p in os.environ.get("BIBLIFILM_E2E_SERVED_EPISODES", "").split("|") if p]
+
+
+def served_session():
+    env = {k: os.environ[k] for k in ("BIBLIFILM_E2E_SERVER", "BIBLIFILM_E2E_SERVER_TOKEN") if k in os.environ}
+    return env if env and len(SERVED_EPISODES) == 2 else None
+
+
+def served_next():
+    """Two episodes through the media server, 'épisode suivant' part way through the first: the
+    first stays to resume, the second carries its own length. Needs BIBLIFILM_E2E_SERVED_EPISODES
+    ("first|second", paths as the server sees them) and a server."""
+    env = served_session()
+    if not env:
+        print("  (pas de serveur : ignoré)")
+        return
+    first, second = SERVED_EPISODES
+    support = os.path.join(WORK, "served_next")
+    app = App(support, [first, second], env)
+    try:
+        state = app.wait_until_time(3, first)
+        check(state.get("served"), f"not played through the server: {state}")
+        first_length = state["duration"]
+        app.send("seek 1200")
+        app.wait_until_time(1202, first)
+        app.send("next")
+        state = app.wait_until_time(3, second)
+        app.wait_for(lambda s: s.get("duration", 0) > 0 and s.get("current") == second, "second length")
+        state = app.state()
+        check(state.get("served"), f"second episode not played through the server: {state}")
+        check(abs(state["duration"] - first_length) > 5,
+              f"second episode shows the first one's length ({state['duration']}s)")
+        print(f"  {os.path.basename(first)[:22]} {first_length:.1f}s → {os.path.basename(second)[:22]} {state['duration']:.1f}s")
+        app.send("terminate")
+        app.wait_exit()
+    finally:
+        app.kill()
+    records = app.records()
+    one, two = records.get(first, {}), records.get(second, {})
+    check(one.get("watched") is not True and resumable(one), f"first episode not left to resume: {one}")
+    check(two.get("watched") is not True and abs(two.get("duration", 0) - state["duration"]) < 1,
+          f"second episode recorded wrong: {two}")
+
+
+def served_end():
+    """An episode through the media server played to its end: the next one starts with its own
+    length, neither seen nor skipped."""
+    env = served_session()
+    if not env:
+        print("  (pas de serveur : ignoré)")
+        return
+    first, second = SERVED_EPISODES
+    support = os.path.join(WORK, "served_end")
+    app = App(support, [first, second], env)
+    try:
+        state = app.wait_until_time(3, first)
+        first_length = state["duration"]
+        app.send(f"seek {first_length - 6}")
+        state = app.wait_until_time(5, second)
+        check(abs(state["duration"] - first_length) > 5,
+              f"second episode shows the first one's length ({state['duration']}s)")
+        print(f"  fin à {first_length:.1f}s → suivant {state['duration']:.1f}s à {state['time']:.0f}s")
+        app.send("terminate")
+        app.wait_exit()
+    finally:
+        app.kill()
+    records = app.records()
+    check(records.get(first, {}).get("watched") is True, f"first episode not seen at its end: {records.get(first)}")
+    two = records.get(second, {})
+    check(two.get("watched") is not True and two.get("position", 0) < 60, f"second episode recorded wrong: {two}")
+
+
 def scrub_preview():
     """The seek-bar vignette shows the right still, and no hidden window.
 
@@ -508,7 +580,7 @@ def scrub_preview():
 SCENARIOS = [quit_menu, quit_keyboard, quit_fullscreen, quit_paused, quit_appleevent, sigterm, force_quit,
              close_window, escape, resume_after_quit, next_episode, next_in_credits, end_of_file,
              next_slow_server, end_slow_server,
-             rewatch_resume, scrub_preview, served]
+             rewatch_resume, scrub_preview, served, served_next, served_end]
 
 
 def main():
