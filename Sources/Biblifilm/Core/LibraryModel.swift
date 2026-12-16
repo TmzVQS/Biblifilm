@@ -138,9 +138,50 @@ final class LibraryModel: ObservableObject {
                 self.retryUnmatched()
             }
             .store(in: &cancellables)
+
+        serverObserver = NotificationCenter.default.addObserver(
+            forName: MediaServer.libraryChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.rescan() }
+        }
     }
 
-    var hasLibrary: Bool { !settings.libraryPaths.isEmpty }
+    var hasLibrary: Bool { !settings.libraryPaths.isEmpty || MediaServer.showsLibrary }
+
+    /// The films listed last time by the server: kept while it cannot be reached, as the films of a
+    /// share that dropped are.
+    private var serverItemIDs = Set<String>()
+    private var serverObserver: NSObjectProtocol?
+
+    /// The server's films as library items. Nil when it could not be asked.
+    nonisolated static func serverItems(options: LibraryScanner.Options) async -> [MediaItem]? {
+        guard MediaServer.showsLibrary, let (files, roots) = try? await MediaServer.libraryFiles() else { return nil }
+        let rootSet = Set(roots.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
+        return files.compactMap { file in
+            // Saying it is a file spares a look at the disk for each one -- over a mounted share,
+            // a round trip to the NAS per film.
+            let url = URL(fileURLWithPath: file.path, isDirectory: false)
+            let ext = url.pathExtension.lowercased()
+            let isVideo = FilenameParser.videoExtensions.contains(ext)
+            guard isVideo || (FilenameParser.audioExtensions.contains(ext) && options.includeAudio) else { return nil }
+            if options.skipSmallFiles && isVideo && file.size > 0 && file.size < 20 * 1024 * 1024 { return nil }
+            let folder = url.deletingLastPathComponent()
+            let hint = rootSet.contains(folder.path) ? nil : folder.lastPathComponent
+            return MediaItem(url: url, parsed: FilenameParser.parse(url: url, folderHint: hint),
+                             fileSize: file.size, modified: file.added)
+        }
+    }
+
+    /// Adds the server's films to those of the folders: a file found both ways is kept once.
+    private func merge(server: [MediaItem]?, into found: [MediaItem]) -> [MediaItem] {
+        let server = server ?? items.filter { serverItemIDs.contains($0.id) }
+        guard MediaServer.showsLibrary else { serverItemIDs = []; return found }
+        serverItemIDs = Set(server.map(\.id))
+        var seen = Set(found.map(\.id))
+        var merged = found
+        for item in server where seen.insert(item.id).inserted { merged.append(item) }
+        merged.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
+        return merged
+    }
 
     var libraryName: String {
         guard settings.libraryPaths.count == 1, let p = settings.libraryPaths.first else { return "Bibliothèque" }
@@ -481,8 +522,9 @@ final class LibraryModel: ObservableObject {
         let paths = settings.libraryPaths
         scanTask?.cancel()
         metadataTask?.cancel()
-        guard !paths.isEmpty else {
+        guard !paths.isEmpty || MediaServer.showsLibrary else {
             items = []
+            serverItemIDs = []
             missingFolders = []
             watcher.stop()
             return
@@ -507,13 +549,15 @@ final class LibraryModel: ObservableObject {
             }
 
             await self.remountMissing(paths)
+            async let fromServer = Self.serverItems(options: options)
             let (found, missing) = await Task.detached(priority: .userInitiated) {
                 Self.scanAll(paths, options: options, progress: report)
             }.value
+            let server = await fromServer
 
             guard !Task.isCancelled else { return }
 
-            self.items = found + self.kept(from: missing, besides: found)
+            self.items = self.merge(server: server, into: found + self.kept(from: missing, besides: found))
             self.missingFolders = missing
             self.retryWhileMissing()
             self.isScanning = false
@@ -543,7 +587,7 @@ final class LibraryModel: ObservableObject {
         watcher.start(paths: paths) { [weak self] in
             self?.scheduleRefresh()
         }
-        if settings.libraryPaths.contains(where: { settings.remountURLs[$0] != nil }) {
+        if MediaServer.showsLibrary || settings.libraryPaths.contains(where: { settings.remountURLs[$0] != nil }) {
             networkTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.refreshIncrementally() }
             }
@@ -622,7 +666,7 @@ final class LibraryModel: ObservableObject {
     /// view doesn't flicker and nothing is looked up twice.
     func refreshIncrementally() {
         let paths = settings.libraryPaths
-        guard !paths.isEmpty, !isScanning else { return }
+        guard !paths.isEmpty || MediaServer.showsLibrary, !isScanning else { return }
         let options = LibraryScanner.Options(
             includeAudio: settings.includeAudio,
             skipSmallFiles: settings.skipSmallFiles)
@@ -631,12 +675,14 @@ final class LibraryModel: ObservableObject {
             guard let self else { return }
             // A share that dropped (the Mac asleep, the Wi-Fi gone a moment) is mounted again quietly.
             await self.remountMissing(paths)
+            async let fromServer = Self.serverItems(options: options)
             var (found, missing) = await Task.detached(priority: .utility) {
                 Self.scanAll(paths, options: options)
             }.value
+            let server = await fromServer
             guard !Task.isCancelled else { return }
             if missing != self.missingFolders { self.missingFolders = missing }
-            found += self.kept(from: missing, besides: found)
+            found = self.merge(server: server, into: found + self.kept(from: missing, besides: found))
             self.retryWhileMissing()
 
             let previous = Dictionary(self.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

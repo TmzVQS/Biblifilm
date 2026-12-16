@@ -314,8 +314,22 @@ enum FilenameParser {
         var values: [String]
     }
 
-    private static func firstMatchRanges(in s: String, pattern: String, groups: [Int]) -> MatchResult? {
+    /// Compiled once per pattern: compiling them anew for every file made a library of six hundred
+    /// films take half a minute to read.
+    nonisolated(unsafe) private static var compiled: [String: NSRegularExpression] = [:]
+    private static let compiledLock = NSLock()
+
+    private static func regex(_ pattern: String) -> NSRegularExpression? {
+        compiledLock.lock()
+        defer { compiledLock.unlock() }
+        if let re = compiled[pattern] { return re }
         guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+        compiled[pattern] = re
+        return re
+    }
+
+    private static func firstMatchRanges(in s: String, pattern: String, groups: [Int]) -> MatchResult? {
+        guard let re = regex(pattern) else { return nil }
         let ns = s as NSString
         guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
         guard let full = Range(m.range, in: s) else { return nil }
@@ -332,7 +346,7 @@ enum FilenameParser {
     }
 
     private static func replaceAll(_ s: String, pattern: String, with repl: String) -> String {
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return s }
+        guard let re = regex(pattern) else { return s }
         let ns = s as NSString
         return re.stringByReplacingMatches(
             in: s, range: NSRange(location: 0, length: ns.length), withTemplate: repl)

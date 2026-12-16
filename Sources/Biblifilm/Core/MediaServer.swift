@@ -23,6 +23,10 @@ enum MediaServer {
     static let userKey = "serverUser"
     static let userIdKey = "serverUserId"
     static let qualityKey = "serverQuality"
+    static let libraryKey = "serverLibrary"
+    /// Posted when what the server adds to the library may have changed: signed in or out, the
+    /// server turned on or off, its films shown or hidden.
+    static let libraryChanged = Notification.Name("BiblifilmServerLibraryChanged")
 
     /// The bitrates offered, in bits per second. 0 is the file itself, sent as it is stored:
     /// nothing is encoded on the server, VLC reads the file by byte ranges as it would a local
@@ -59,11 +63,17 @@ enum MediaServer {
         if saved == 120_000_000 || saved == 0 { defaults.set(directQuality, forKey: qualityKey) }
     }
     static var isSignedIn: Bool { token != nil && defaults.string(forKey: userIdKey) != nil }
+    /// The server's films are listed in the library, beside those of the folders: no share needs
+    /// to be mounted to see them. On unless turned off.
+    static var showsLibrary: Bool {
+        isEnabled && isSignedIn && (defaults.object(forKey: libraryKey) as? Bool ?? true)
+    }
 
     /// Whether `url` should be played through the server: only films read across the network --
     /// a file on a disk of this Mac plays best as it is.
     static func shouldStream(_ url: URL) -> Bool {
-        isEnabled && isSignedIn && (PlayerModel.isRemote(url) || onNetworkFolder(url) || streamEverything)
+        isEnabled && isSignedIn && (PlayerModel.isRemote(url) || onNetworkFolder(url) || streamEverything
+                                    || !FileManager.default.fileExists(atPath: url.path))
     }
 
     /// In a library folder that comes from a share -- even while the share is not mounted, which is
@@ -163,6 +173,7 @@ enum MediaServer {
         defaults.set(user, forKey: userKey)
         defaults.set(userId, forKey: userIdKey)
         index = nil
+        NotificationCenter.default.post(name: libraryChanged, object: nil)
         return info.flatMap { string($0, "ServerName") } ?? base.host ?? "Jellyfin"
     }
 
@@ -174,6 +185,54 @@ enum MediaServer {
         saveToken(nil)
         defaults.removeObject(forKey: userIdKey)
         index = nil
+        NotificationCenter.default.post(name: libraryChanged, object: nil)
+    }
+
+    // MARK: The server's films, for the library
+
+    struct LibraryFile: Sendable {
+        let path: String
+        let size: Int64
+        let added: Date
+    }
+
+    /// Every video file the server has, with the folders of its libraries (a file's own folder is
+    /// a hint for its name, the library's folder is not). Also refreshes the lookup index.
+    static func libraryFiles() async throws -> (files: [LibraryFile], roots: [String]) {
+        guard let base = baseURL(from: address), let token,
+              let userId = defaults.string(forKey: userIdKey) else {
+            throw Failure(message: "Pas connecté au serveur.")
+        }
+        let answer = try await json(base, "Users/\(userId)/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Video"
+                                    + "&Fields=Path,MediaSources,DateCreated&EnableImages=false", token: token)
+        let dates = ISO8601DateFormatter()
+        dates.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plainDates = ISO8601DateFormatter()
+        var files: [LibraryFile] = []
+        var byName: [String: [(id: String, path: String)]] = [:]
+        for item in array(answer, "Items") ?? [] {
+            guard let id = string(item, "Id"), let path = string(item, "Path") else { continue }
+            byName[key((path as NSString).lastPathComponent), default: []].append((id, path))
+            let source = (array(item, "MediaSources") ?? []).first ?? [:]
+            let size = (value(source, "Size") as? NSNumber)?.int64Value ?? 0
+            // Jellyfin writes seven decimals ("…:12.1234567Z"), which the formatter refuses: cut to three.
+            var created = string(item, "DateCreated") ?? ""
+            if let dot = created.firstIndex(of: "."), let zone = created[dot...].firstIndex(where: { $0 == "Z" || $0 == "+" }) {
+                let fraction = created[created.index(after: dot)..<zone].prefix(3)
+                created = String(created[..<dot]) + "." + fraction + String(created[zone...])
+            }
+            let added = dates.date(from: created) ?? plainDates.date(from: created) ?? .distantPast
+            files.append(LibraryFile(path: path, size: size, added: added))
+        }
+        index = (.now, byName)
+        // The libraries' own folders; only an administrator may read them, and they are only a hint.
+        var roots: [String] = []
+        if let data = try? await URLSession.shared.data(for: makeRequest(base, "Library/VirtualFolders", method: "GET",
+                                                                             body: nil, token: token)).0,
+           let folders = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            roots = folders.flatMap { (value($0, "Locations") as? [String]) ?? [] }
+        }
+        return (files, roots)
     }
 
     // MARK: Finding the server
@@ -248,6 +307,8 @@ enum MediaServer {
         let size: Int64?
         let runtime: Double?
         let container: String?
+        /// The picture's width over its height, as the server measured it.
+        let aspect: Double?
         let base: URL
         let token: String
 
@@ -326,7 +387,12 @@ enum MediaServer {
         var audio: [Track] = [], subtitles: [Track] = []
         var external: [(index: Int, format: String)] = []
         var defaultAudio: Int?
+        var aspect: Double?
         for stream in array(source, "MediaStreams") ?? [] {
+            if string(stream, "Type") == "Video", aspect == nil,
+               let width = int(stream, "Width"), let height = int(stream, "Height"), width > 0, height > 0 {
+                aspect = Double(width) / Double(height)
+            }
             guard let index = int(stream, "Index") else { continue }
             var name = string(stream, "DisplayTitle") ?? string(stream, "Title") ?? "Piste \(index)"
             if let language = string(stream, "Language"), !language.isEmpty { name += " [\(language)]" }
@@ -347,7 +413,7 @@ enum MediaServer {
                       defaultAudio: defaultAudio ?? audio.first?.index, externalSubtitles: external,
                       size: (value(source, "Size") as? NSNumber)?.int64Value,
                       runtime: ticks.map { $0 / 10_000_000 },
-                      container: string(source, "Container"), base: base, token: token)
+                      container: string(source, "Container"), aspect: aspect, base: base, token: token)
     }
 
     /// The extension the server converts an external subtitle to: its own when VLC reads it as is.

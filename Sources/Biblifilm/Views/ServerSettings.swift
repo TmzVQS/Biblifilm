@@ -6,6 +6,7 @@ struct ServerSettings: View {
 
     @AppStorage(MediaServer.enabledKey) private var enabled = false
     @AppStorage(MediaServer.qualityKey) private var quality = MediaServer.directQuality
+    @AppStorage(MediaServer.libraryKey) private var showsLibrary = true
     @State private var address = MediaServer.address
     @State private var user = MediaServer.user
     @State private var password = ""
@@ -19,6 +20,17 @@ struct ServerSettings: View {
             Section {
                 Toggle("Lire les films réseau par le serveur", isOn: $enabled)
                     .disabled(!signedIn)
+                    .onChange(of: enabled) { _, _ in
+                        NotificationCenter.default.post(name: MediaServer.libraryChanged, object: nil)
+                    }
+                Toggle("Afficher les films du serveur dans la bibliothèque", isOn: $showsLibrary)
+                    .disabled(!signedIn || !enabled)
+                    .onChange(of: showsLibrary) { _, _ in
+                        NotificationCenter.default.post(name: MediaServer.libraryChanged, object: nil)
+                    }
+                Text("Les films des médiathèques Jellyfin apparaissent avec ceux de vos dossiers, sans avoir à monter le partage du NAS dans le Finder.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("Pour un film rangé sur un NAS ou un autre ordinateur, Biblifilm le demande au serveur Jellyfin de la machine qui le garde : le film arrive même quand le partage réseau n'est pas monté. Biblifilm garde sa bibliothèque, ses jaquettes et son historique ; si le serveur ne répond pas, le film est lu directement.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

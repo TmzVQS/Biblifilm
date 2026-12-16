@@ -648,7 +648,7 @@ def scrub_preview():
         for fraction in (0.2, 0.5, 0.8):
             app.send(f"preview {fraction}")
             state = app.wait_for(lambda s: s.get("preview") and s["preview"] not in seen,
-                                 f"the still at {fraction}", timeout=20)
+                                 f"the still at {fraction}", timeout=40)  # the app's own patience over a network
             seen.append(state["preview"])
         # Back to a position already decoded: straight from the cache.
         app.send("preview 0.2")

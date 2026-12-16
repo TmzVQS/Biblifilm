@@ -75,4 +75,42 @@ final class MediaServerTests: XCTestCase {
             MediaServer.stop(session: session)
         }
     }
+
+    /// The server's films as library items, against a real Jellyfin:
+    /// BIBLIFILM_JELLYFIN_TOKEN="adresse|id utilisateur|jeton".
+    @MainActor
+    func testServerFilmsFillTheLibrary() async throws {
+        guard let spec = ProcessInfo.processInfo.environment["BIBLIFILM_JELLYFIN_TOKEN"] else { throw XCTSkip("pas de serveur") }
+        let parts = spec.components(separatedBy: "|")
+        let defaults = UserDefaults.standard
+        let saved = [MediaServer.enabledKey, MediaServer.addressKey, MediaServer.userIdKey, MediaServer.libraryKey]
+            .map { ($0, defaults.object(forKey: $0)) }
+        defer {
+            MediaServer.e2eToken = nil
+            for (key, value) in saved { defaults.set(value, forKey: key) }
+        }
+        MediaServer.e2eToken = parts[2]
+        defaults.set(true, forKey: MediaServer.enabledKey)
+        defaults.set(parts[0], forKey: MediaServer.addressKey)
+        defaults.set(parts[1], forKey: MediaServer.userIdKey)
+        defaults.removeObject(forKey: MediaServer.libraryKey)
+        XCTAssertTrue(MediaServer.showsLibrary)
+
+        let start = Date()
+        let listed = await LibraryModel.serverItems(options: .init())
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10, "listed in seconds, not file by file over the share")
+        let items = try XCTUnwrap(listed)
+        print("SERVER LIBRARY", items.count, "items;", items.prefix(3).map { "\($0.parsed.title) \($0.modified)" })
+        XCTAssertGreaterThan(items.count, 10)
+        XCTAssertTrue(items.allSatisfy { $0.fileSize > 0 && $0.modified > Date(timeIntervalSince1970: 0) })
+        let episodes = items.filter { $0.parsed.kind == .episode }
+        XCTAssertFalse(episodes.isEmpty, "series episodes recognised")
+        // And a film of it plays through the server even with the share not there.
+        let unmounted = URL(fileURLWithPath: "/Volumes/Nulle part/" + items[0].url.lastPathComponent)
+        XCTAssertTrue(MediaServer.shouldStream(unmounted))
+
+        defaults.set(false, forKey: MediaServer.libraryKey)
+        let hidden = await LibraryModel.serverItems(options: .init())
+        XCTAssertNil(hidden)
+    }
 }

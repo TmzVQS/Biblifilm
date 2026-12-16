@@ -248,8 +248,12 @@ final class ScrubPreview: NSObject, ObservableObject {
         if let player { return player }
         if let opening { return await opening.value }
 
+        let known = Self.knownAspects[url]
         let task = Task { () -> FrameGrabber? in
-            let size = await Self.stillSize(for: url)
+            // From the server, its own measure of the picture: reading the file's header across a
+            // network busy with the film's read-ahead could take longer than anyone waits.
+            let size: CGSize?
+            if let known { size = Self.cover(aspect: known) } else { size = await Self.stillSize(for: url) }
             return FrameGrabber(url: url, size: size)
         }
         opening = task
@@ -289,6 +293,13 @@ final class ScrubPreview: NSObject, ObservableObject {
            num > 0, den > 0 {
             aspect *= num / den
         }
+        return cover(aspect: aspect)
+    }
+
+    /// The shape of the films read from the server, given by the player.
+    static var knownAspects: [URL: Double] = [:]
+
+    private static func cover(aspect: Double) -> CGSize? {
         guard aspect.isFinite, aspect > 0.2, aspect < 5 else { return nil }
 
         // Cover 336x189 pixels, the vignette at 2x.

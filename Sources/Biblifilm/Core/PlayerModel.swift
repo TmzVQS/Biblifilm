@@ -394,6 +394,9 @@ final class PlayerModel: NSObject, ObservableObject {
             pendingSubtitle = .automatic
         }
         let preview = served.flatMap { $0.itemID == item.id ? $0.stream.directURL(session: nil) : nil } ?? item.url
+        if let served, served.itemID == item.id, let aspect = served.stream.aspect {
+            ScrubPreview.knownAspects[preview] = aspect
+        }
         if preview != previewURL { previewURL = preview }
         let media = VLCMedia(url: source)
         if served?.direct == true && source != item.url {
@@ -881,10 +884,11 @@ final class PlayerModel: NSObject, ObservableObject {
 
     static let remoteCachingMs = 10_000
     /// For the file read from the server: what must be in before playback starts or resumes after
-    /// a jump, and how much the read-ahead behind it may hold (128 MB: five minutes of a 3.5 Mb/s
-    /// film, half a minute of a 4K remux).
+    /// a jump, and how much the read-ahead behind it may hold (64 MB: two and a half minutes of a
+    /// 3.5 Mb/s film, a quarter of a minute of a 4K remux). More would keep the Wi-Fi full for longer
+    /// after every jump, and the seek-bar vignettes, which read the film too, would wait behind it.
     static let directCachingMs = 3_000
-    static let prefetchKiB = 128 * 1024
+    static let prefetchKiB = 64 * 1024
 
     /// The file lives on a network share (NAS, another computer), not on a disk of this Mac.
     nonisolated static func isRemote(_ url: URL) -> Bool {

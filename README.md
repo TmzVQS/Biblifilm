@@ -98,7 +98,9 @@ dans une saga, **Retirer de la saga**. Le choix est gardé d'une analyse à l'au
 Si un serveur Jellyfin tourne sur la machine qui garde les films, Biblifilm peut lui demander le
 film plutôt que de le lire à travers le partage réseau : Réglages → **Serveur**, « Rechercher » trouve
 le serveur, on se connecte avec son compte Jellyfin. Le film arrive alors même quand le partage n'est
-pas monté. Biblifilm garde sa bibliothèque, ses jaquettes, ses sagas et son historique ; Jellyfin ne
+pas monté. Les films des médiathèques Jellyfin apparaissent aussi dans la bibliothèque, avec
+ceux des dossiers : plus besoin d'ajouter le dossier du NAS ni de monter son partage dans le Finder
+(« Afficher les films du serveur dans la bibliothèque », activé par défaut). Biblifilm garde sa bibliothèque, ses jaquettes, ses sagas et son historique ; Jellyfin ne
 fournit que le film.
 
 Par défaut (« Fichier d'origine »), le serveur envoie le fichier tel quel, sans rien réencoder : VLC
