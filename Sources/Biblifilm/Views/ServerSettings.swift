@@ -5,7 +5,7 @@ struct ServerSettings: View {
     let libraryPaths: [String]
 
     @AppStorage(MediaServer.enabledKey) private var enabled = false
-    @AppStorage(MediaServer.qualityKey) private var quality = 8_000_000
+    @AppStorage(MediaServer.qualityKey) private var quality = MediaServer.directQuality
     @State private var address = MediaServer.address
     @State private var user = MediaServer.user
     @State private var password = ""
@@ -19,14 +19,14 @@ struct ServerSettings: View {
             Section {
                 Toggle("Lire les films réseau par le serveur", isOn: $enabled)
                     .disabled(!signedIn)
-                Text("Pour un film rangé sur un NAS ou un autre ordinateur, le serveur Jellyfin de cette machine l'envoie à un débit que le Wi-Fi supporte, comme le fait Jellyfin, au lieu de lire tout le fichier à travers le réseau. Biblifilm garde sa bibliothèque, ses jaquettes et son historique ; si le serveur ne répond pas, le film est lu directement.")
+                Text("Pour un film rangé sur un NAS ou un autre ordinateur, Biblifilm le demande au serveur Jellyfin de la machine qui le garde : le film arrive même quand le partage réseau n'est pas monté. Biblifilm garde sa bibliothèque, ses jaquettes et son historique ; si le serveur ne répond pas, le film est lu directement.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Picker("Qualité", selection: $quality) {
                     ForEach(MediaServer.qualities, id: \.bitrate) { Text($0.label).tag($0.bitrate) }
                 }
                 .disabled(!signedIn)
-                Text("« Qualité d'origine » n'allège rien, et convient à un bon Wi-Fi. En cas de saccades, choisissez Moyenne ; Faible pour une connexion lente ou à distance.")
+                Text("« Fichier d'origine » envoie le film tel quel : rien n'est réencodé, les sauts sont rapides, toutes les pistes et sous-titres sont là. S'il ne démarre pas ou bloque, Biblifilm passe seul à un flux réencodé. Les autres qualités font réencoder le film par le serveur, pour une connexion lente ou à distance.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -43,6 +43,19 @@ enum E2EHarness {
             UserDefaults.standard.set(session[0], forKey: MediaServer.addressKey)
             UserDefaults.standard.set(session[1], forKey: MediaServer.userIdKey)
         }
+        // Every scenario starts with no remembered tracks: a choice made by the one before (the
+        // tests share their settings) would otherwise decide the next one's language.
+        for key in ["audioTrackByTitle", "subtitleTrackByTitle"] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        MediaServer.breakDirect = env["BIBLIFILM_E2E_BREAK_DIRECT"] != nil
+        // BIBLIFILM_E2E_QUALITY=bitrate: the server's quality (0, the default, is the file itself).
+        if let quality = env["BIBLIFILM_E2E_QUALITY"].flatMap(Int.init) {
+            UserDefaults.standard.set(true, forKey: "serverQualityDirect")
+            UserDefaults.standard.set(quality, forKey: MediaServer.qualityKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: MediaServer.qualityKey)
+        }
         // BIBLIFILM_E2E_LOOKUP_DELAY=seconds: a server that is slow to answer, then unavailable.
         if let delay = env["BIBLIFILM_E2E_LOOKUP_DELAY"].flatMap(Double.init) {
             PlayerModel.e2eLookupDelay = delay
@@ -67,6 +80,8 @@ enum E2EHarness {
         case "next":        player.skipToNext()
         case "close":       player.close()
         case "pause":       if player.isPlaying { player.togglePlay() }
+        case "toggle":      player.togglePlay()
+        case "skip":        if parts.count > 1, let s = Int(parts[1]) { player.skip(s) }
         case "seek":        if parts.count > 1, let s = Double(parts[1]), player.duration > 0 {
                                 player.seek(toFraction: s / player.duration)
                             }
@@ -74,6 +89,9 @@ enum E2EHarness {
                                 ScrubPreview.active?.request(fraction: f)
                             }
         case "audio":       if parts.count > 1, let id = Int(parts[1]) { player.selectAudioTrack(id) }
+        case "quality":     if parts.count > 1, let q = Int(parts[1]) {
+                                UserDefaults.standard.set(q, forKey: MediaServer.qualityKey)
+                            }
         case "terminate":   NSApp.terminate(nil)
         case "cmdq":        pressCommandQ()
         case "fullscreen":  PlayerModel.shared.drawable?.window?.toggleFullScreen(nil)
@@ -146,6 +164,13 @@ enum E2EHarness {
                     "served": player.servedLabel ?? "",
                     "audioTracks": player.audioTracks.map { "\($0.id)=\($0.name)" },
                     "currentAudio": player.currentAudioTrack,
+                    "subtitleTracks": player.subtitleTracks.map { "\($0.id)=\($0.name)" },
+                    "bufferedUntil": player.bufferedUntil ?? -1,
+                    "seekTarget": player.seekTarget ?? -1,
+                    "pausedByUser": player.pausedByUser,
+                    "wantsToPlay": player.wantsToPlay,
+                    "isBuffering": player.isBuffering,
+                    "failure": player.failure ?? "",
                     "media": player.player.media?.url?.absoluteString.components(separatedBy: "?").first ?? "",
                 ]
                 let url = AppSettings.supportDirectory.appendingPathComponent("e2e-state.json")

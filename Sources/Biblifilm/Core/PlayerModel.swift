@@ -19,6 +19,13 @@ final class PlayerModel: NSObject, ObservableObject {
     @Published private(set) var duration: Double = 0    // seconds
     @Published var volume: Int = 100 { didSet { applyVolume() } }
     @Published private(set) var failure: String?
+    /// Where a jump was asked to land, until the engine gets there. The bar and the clock show it
+    /// meanwhile, rather than the old position the engine still reports, and further jumps (← →
+    /// pressed several times) add up from it instead of from a clock that has not caught up yet.
+    @Published private(set) var seekTarget: Double?
+    /// How far the film is loaded, in seconds, for a film read from the server as a file: the
+    /// lighter part of the bar. Nil when unknown (a local file, an encoded stream).
+    @Published private(set) var bufferedUntil: Double?
 
     /// Audio and subtitle tracks of the current file. VLC only knows them
     /// once it has parsed the stream, so these fill in shortly after play().
@@ -79,6 +86,10 @@ final class PlayerModel: NSObject, ObservableObject {
         var audio: Int?
         var subtitle: Int?
         var session = UUID().uuidString
+        /// 0: the file itself, read by VLC as a local one would be, with its own tracks. Else the
+        /// bitrate of an HLS stream encoded by the server, which carries only the tracks asked for.
+        var bitrate: Int
+        var direct: Bool { bitrate == MediaServer.directQuality }
     }
     private var served: Served?
     private var serverLookup: Task<Void, Never>?
@@ -89,12 +100,24 @@ final class PlayerModel: NSObject, ObservableObject {
     #endif
     /// Shown in the player while the film comes from the server.
     @Published private(set) var servedLabel: String?
+    /// Where the seek-bar vignettes read the film: the file itself from the server when it has it
+    /// -- the share may well not be mounted -- else the file on disk.
+    @Published private(set) var previewURL: URL?
     /// True once real playback has been observed for the current file.
     /// Guards against a file that fails to open reporting "ended" instantly.
     private var hasPlayed = false
     /// Set when the viewer pauses on purpose, so a pause on the last frame
-    /// is not read as the end of the episode.
-    private var pausedByUser = false
+    /// is not read as the end of the episode. It is also what the pause button shows and what
+    /// holds: a pause pressed while the film is still loading stays a pause once it has loaded.
+    @Published private(set) var pausedByUser = false
+    /// When the last jump was asked for: a clock standing still just after one is the network
+    /// fetching the new spot, not a freeze.
+    private var lastSeekAt: Date = .distantPast
+    /// Bytes VLC has read since the last jump, and its counter at the last look.
+    private var bytesSinceSeek: Double = 0
+    private var lastReadBytes: Int32?
+    /// The second the bytes above are counted from.
+    private var bufferAnchor: Double = 0
 
     /// Stall detection. The engine clock as of the last tick, and when it
     /// last moved: a clock standing still while nobody asked for a pause is
@@ -120,6 +143,9 @@ final class PlayerModel: NSObject, ObservableObject {
     /// enough not to fire on a slow seek, short enough that nobody has
     /// reached for the mouse yet.
     private static let stallTimeout: TimeInterval = 6
+    /// The same, just after a jump: over the network the new spot takes a moment to arrive, and
+    /// reloading the film then would only start the wait over.
+    private static let seekStallTimeout: TimeInterval = 20
     /// Reloads in quick succession before we stop trying and say so.
     private static let maxRecoveryAttempts = 3
     /// How long to wait for a drive that has dropped off. The one this was
@@ -149,9 +175,17 @@ final class PlayerModel: NSObject, ObservableObject {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 400_000_000)
                 guard let self, self.current != nil else { return }
-                let live = self.player.isPlaying
+                var live = self.player.isPlaying
+                if live && self.pausedByUser && self.pendingResume == nil {
+                    // A pause asked for while VLC was still opening or fetching is not always
+                    // taken; VLC then starts playing on its own once it has its data. Hold it.
+                    self.player.pause()
+                    live = false
+                }
                 if live != self.isPlaying { self.isPlaying = live }
-                if live && self.isBuffering { self.isBuffering = false }
+                if live && self.isBuffering && self.seekTarget == nil { self.isBuffering = false }
+                self.settleSeek()
+                self.updateBuffered()
                 self.refreshTracks()
                 self.checkForEndOfFile()
                 self.checkForStall()
@@ -219,11 +253,14 @@ final class PlayerModel: NSObject, ObservableObject {
             if problem == nil {
                 do { stream = try await MediaServer.stream(for: item.url) } catch { problem = error.localizedDescription }
             }
+            var bitrate = MediaServer.quality
+            if let stream, bitrate == MediaServer.directQuality, !(await MediaServer.canReadDirectly(stream)) {
+                bitrate = MediaServer.fallbackQuality
+            }
             guard let self, !Task.isCancelled, self.current?.id == item.id else { return }
             if let stream {
-                self.served = self.serve(item, stream)
-                let quality = MediaServer.qualities.first { $0.bitrate == MediaServer.quality }?.label ?? ""
-                self.servedLabel = "Par le serveur · " + quality
+                self.served = self.serve(item, stream, bitrate: bitrate)
+                self.updateServedLabel()
             } else {
                 self.showInfoHUD("Lecture directe — " + (problem ?? "serveur indisponible"))
             }
@@ -232,7 +269,7 @@ final class PlayerModel: NSObject, ObservableObject {
     }
 
     /// The tracks to start with on the server: the remembered ones, else the language of the settings.
-    private func serve(_ item: MediaItem, _ stream: MediaServer.Stream) -> Served {
+    private func serve(_ item: MediaItem, _ stream: MediaServer.Stream, bitrate: Int) -> Served {
         let audio = stream.audio.map { MediaTrack(id: $0.index, name: $0.name) }
         let subtitles = stream.subtitles.map { MediaTrack(id: $0.index, name: $0.name) }
         var wantedAudio = Self.savedAudio(for: item)
@@ -242,7 +279,42 @@ final class PlayerModel: NSObject, ObservableObject {
         if case .named(let name) = Self.savedSubtitle(for: item) ?? stickySubtitle {
             subtitlePick = Self.bestMatch(for: name, in: subtitles)?.id
         }
-        return Served(itemID: item.id, stream: stream, audio: audioPick ?? stream.defaultAudio, subtitle: subtitlePick)
+        return Served(itemID: item.id, stream: stream, audio: audioPick ?? stream.defaultAudio,
+                      subtitle: subtitlePick, bitrate: bitrate)
+    }
+
+    private func updateServedLabel() {
+        guard let served else { servedLabel = nil; return }
+        let quality = MediaServer.qualities.first { $0.bitrate == served.bitrate }?.label ?? ""
+        servedLabel = "Par le serveur · " + quality
+    }
+
+    /// The file itself will not play, or keeps stalling: have the server encode it instead, at the
+    /// same spot, with the tracks in use. Returns false when that is already what is playing.
+    private func fallBackToEncoding(_ why: String) -> Bool {
+        guard var choice = served, choice.direct, let item = current, choice.itemID == item.id else { return false }
+        // The tracks VLC was playing, as the server numbers them.
+        let audioName = audioTracks.first { $0.id == currentAudioTrack }?.name
+        let subtitleName = subtitleTracks.first { $0.id == currentSubtitleTrack }?.name
+        let serverAudio = choice.stream.audio.map { MediaTrack(id: $0.index, name: $0.name) }
+        let serverSubtitles = choice.stream.subtitles.map { MediaTrack(id: $0.index, name: $0.name) }
+        if let audioName, let match = Self.bestMatch(for: audioName, in: serverAudio) { choice.audio = match.id }
+        if currentSubtitleTrack < 0, !subtitleTracks.isEmpty {
+            choice.subtitle = nil
+        } else if let subtitleName, let match = Self.bestMatch(for: subtitleName, in: serverSubtitles) {
+            choice.subtitle = match.id
+        }
+        choice.bitrate = MediaServer.fallbackQuality
+        served = choice
+        updateServedLabel()
+        VLCDiagnostics.shared.dump(reason: "\(item.url.lastPathComponent) — \(why) — passage au flux encodé")
+        let at = seekTarget ?? time
+        persistProgress(force: true)
+        failure = nil
+        recoveryAttempts = 0
+        load(item, resumingAt: at > 0 ? at : pendingResume, keepPause: pausedByUser)
+        showInfoHUD("Lecture par le serveur en flux encodé")
+        return true
     }
 
     /// Lets the server stop encoding, and forgets the stream.
@@ -257,15 +329,15 @@ final class PlayerModel: NSObject, ObservableObject {
     /// Picks the served film back up where it is, with new tracks: the server encodes them in.
     private func reloadServed() {
         guard let item = current else { return }
-        let at = time
+        let at = seekTarget ?? time
         persistProgress(force: true)
-        load(item, resumingAt: at > 0 ? at : nil)
+        load(item, resumingAt: at > 0 ? at : nil, keepPause: pausedByUser)
     }
 
     /// Hand a file to VLC and reset everything that belongs to one playback.
     /// Used both to open a film and to pick it back up after a freeze, which
     /// is the same work: the engine keeps nothing useful across a reload.
-    private func load(_ item: MediaItem, resumingAt resume: Double?) {
+    private func load(_ item: MediaItem, resumingAt resume: Double?, keepPause: Bool = false) {
         awaitingVolume?.cancel()
         awaitingVolume = nil
         lastDeliberateStop = .now
@@ -273,8 +345,12 @@ final class PlayerModel: NSObject, ObservableObject {
 
         isBuffering = true
         hasPlayed = false
-        pausedByUser = false
+        // A reload the viewer did not ask for (another track, the encoded stream) keeps their pause.
+        pausedByUser = keepPause
         rebuildOnResume = false
+        seekTarget = nil
+        lastSeekAt = .distantPast
+        resetBuffered(at: resume ?? 0)
         lastEngineTime = -1
         lastProgressAt = .now
         audioTracks = []
@@ -291,13 +367,23 @@ final class PlayerModel: NSObject, ObservableObject {
         tracksSeenAt = nil
 
         var source = item.url
-        if var served, served.itemID == item.id {
+        var subtitleFiles: [URL] = []
+        if var served, served.itemID == item.id, served.direct {
+            // The file itself: VLC lists its tracks and switches them in place, as for a local file.
+            MediaServer.stop(session: served.session)
+            served.session = UUID().uuidString
+            self.served = served
+            if let url = served.stream.directURL(session: served.session) { source = url }
+            subtitleFiles = served.stream.externalSubtitles.compactMap {
+                served.stream.subtitleURL(index: $0.index, format: $0.format)
+            }
+        } else if var served, served.itemID == item.id {
             // Every load is a new encode on the server; the previous one is let go.
             MediaServer.stop(session: served.session)
             served.session = UUID().uuidString
             self.served = served
             if let url = served.stream.url(audio: served.audio, subtitle: served.subtitle,
-                                           bitrate: MediaServer.quality, session: served.session) {
+                                           bitrate: served.bitrate, session: served.session) {
                 source = url
             }
             audioTracks = served.stream.audio.map { MediaTrack(id: $0.index, name: $0.name) }
@@ -307,8 +393,23 @@ final class PlayerModel: NSObject, ObservableObject {
             pendingAudio = .automatic
             pendingSubtitle = .automatic
         }
+        let preview = served.flatMap { $0.itemID == item.id ? $0.stream.directURL(session: nil) : nil } ?? item.url
+        if preview != previewURL { previewURL = preview }
         let media = VLCMedia(url: source)
-        if source != item.url || Self.isRemote(item.url) {
+        if served?.direct == true && source != item.url {
+            // The file over HTTP. Playback starts once three seconds are in, so a jump is quick;
+            // behind that, a read-ahead buffer keeps loading the film well beyond what is shown --
+            // minutes of it -- so a slow moment on the Wi-Fi is absorbed long before it shows.
+            media.addOption(":network-caching=\(Self.directCachingMs)")
+            media.addOption(":stream-filter=prefetch")
+            media.addOption(":prefetch-buffer-size=\(Self.prefetchKiB)")
+            media.addOption(":prefetch-read-size=\(1 << 20)")
+            media.addOption(":http-reconnect")
+            if !subtitleFiles.isEmpty {
+                // One option, the files separated by "#": a second option would replace the first.
+                media.addOption(":input-slave=" + subtitleFiles.map(\.absoluteString).joined(separator: "#"))
+            }
+        } else if source != item.url || Self.isRemote(item.url) {
             // VLC keeps about one second ahead for a file, which suits an internal disk. A film on a
             // NAS or another computer comes over Wi-Fi, where a moment's slowness then shows as a
             // stutter: keep ten seconds ahead instead, as streaming servers do.
@@ -352,6 +453,7 @@ final class PlayerModel: NSObject, ObservableObject {
             guard !Task.isCancelled, let self, !self.hasPlayed,
                   !self.pausedByUser,
                   self.current?.id == item.id else { return }
+            if self.fallBackToEncoding("le fichier ne démarre pas") { return }
             self.isBuffering = false
             self.isPlaying = false
             self.failure = "Ce fichier n'a pas pu être lu. Essayez « Ouvrir dans VLC »."
@@ -399,10 +501,18 @@ final class PlayerModel: NSObject, ObservableObject {
 
     // MARK: - Transport
 
+    /// Whether the button should read "pause": the film plays, or is loading to play. While it
+    /// loads -- after a jump, on a slow network -- VLC says it is not playing, and the button used
+    /// to offer "play"; pressing it then did not pause, and the film carried on once loaded.
+    var wantsToPlay: Bool {
+        guard current != nil, failure == nil, !pausedByUser else { return false }
+        return player.isPlaying || isBuffering || seekTarget != nil
+    }
+
     func togglePlay() {
-        // Read the engine, not our cached flag, so a stale value cannot make
-        // this a one-way switch.
-        if player.isPlaying {
+        // Decided by what the viewer sees and wants, not only by VLC's state: a film loading after
+        // a jump is not "playing" for VLC, yet it is what the viewer means to pause.
+        if wantsToPlay {
             player.pause()
             isPlaying = false
             pausedByUser = true
@@ -422,13 +532,78 @@ final class PlayerModel: NSObject, ObservableObject {
 
     func seek(toFraction fraction: Double) {
         guard duration > 0 else { return }
-        player.position = Float(max(0, min(1, fraction)))
-        time = duration * fraction
+        seek(to: duration * max(0, min(1, fraction)))
     }
 
+    /// Jump to a second of the film. The clock and the bar go there at once; the spinner shows
+    /// until the engine has the picture.
+    func seek(to seconds: Double) {
+        guard duration > 0, current != nil else { return }
+        let target = max(0, min(duration - 1, seconds))
+        if pendingResume != nil {
+            // Not under way yet: this becomes the spot to start from.
+            pendingResume = target
+        } else {
+            player.time = VLCTime(int: Int32(target * 1000))
+        }
+        seekTarget = target
+        time = target
+        lastSeekAt = .now
+        lastProgressAt = .now
+        resetBuffered(at: target)
+        if !pausedByUser { isBuffering = true }
+    }
+
+    /// ← → and the ±10 buttons. Counted from where the last jump is going, so three quick presses
+    /// make thirty seconds even before the first has landed.
     func skip(_ seconds: Int) {
-        if seconds >= 0 { player.jumpForward(Int32(seconds)) }
-        else { player.jumpBackward(Int32(-seconds)) }
+        seek(to: (seekTarget ?? time) + Double(seconds))
+    }
+
+    /// The engine has reached the spot asked for -- or has given up getting exactly there.
+    private func settleSeek() {
+        guard let target = seekTarget else { return }
+        let engine = Double(player.time.intValue) / 1000.0
+        // VLC lands on the keyframe before the spot asked for, a few seconds early at most.
+        let landed = engine > 0 && abs(engine - target) < Self.seekTolerance
+        if landed || Date().timeIntervalSince(lastSeekAt) > Self.seekStallTimeout {
+            seekTarget = nil
+            if landed, engine != time { time = engine }
+            if player.isPlaying || pausedByUser { isBuffering = false }
+        }
+    }
+
+    private static let seekTolerance: Double = 6
+
+    // MARK: - Chargé en avance
+
+    private func resetBuffered(at second: Double) {
+        bufferAnchor = second
+        bytesSinceSeek = 0
+        lastReadBytes = nil
+        if served?.direct != true { bufferedUntil = nil }
+    }
+
+    /// How far the film is loaded. VLC does not say it in seconds, but it counts the bytes it has
+    /// read: those read since the last jump, at the film's bytes per second, from where it landed.
+    private func updateBuffered() {
+        guard let served, served.direct, let size = served.stream.size, size > 0 else {
+            if bufferedUntil != nil { bufferedUntil = nil }
+            return
+        }
+        let length = duration > 0 ? duration : (served.stream.runtime ?? 0)
+        guard length > 0, let media = player.media else { return }
+        let read = media.statistics.readBytes
+        if let last = lastReadBytes {
+            // An Int32 counter: past 2 GB it wraps around, which the unsigned difference absorbs.
+            let delta = UInt32(bitPattern: read) &- UInt32(bitPattern: last)
+            if delta < 1 << 30 { bytesSinceSeek += Double(delta) }
+        }
+        lastReadBytes = read
+        let perSecond = Double(size) / length
+        let loaded = min(length, bufferAnchor + bytesSinceSeek / perSecond)
+        let shown = max(loaded, seekTarget ?? time)
+        if abs((bufferedUntil ?? -10) - shown) >= 0.5 { bufferedUntil = shown }
     }
 
     /// Two-finger trackpad gesture: raise or lower the volume.
@@ -497,6 +672,10 @@ final class PlayerModel: NSObject, ObservableObject {
         isPlaying = false
         allowSleep()
         isBuffering = false
+        seekTarget = nil
+        bufferedUntil = nil
+        previewURL = nil
+        pausedByUser = false
         time = 0
         duration = 0
         queue = []
@@ -547,8 +726,9 @@ final class PlayerModel: NSObject, ObservableObject {
     /// starts, and a second subtitle file can show up later still, so this
     /// runs on the state ticker rather than once at open time.
     private func refreshTracks() {
-        // A served film carries only the tracks asked for; the menus list the server's.
-        guard served == nil else { return }
+        // An encoded stream carries only the tracks asked for; the menus list the server's. The file
+        // itself has them all, so VLC lists them as for a local file.
+        guard served?.direct != false else { return }
         let audio = tracks(player.audioTrackIndexes, player.audioTrackNames)
         let subs = tracks(player.videoSubTitlesIndexes, player.videoSubTitlesNames)
         if audio != audioTracks { audioTracks = audio }
@@ -618,7 +798,7 @@ final class PlayerModel: NSObject, ObservableObject {
 
     /// Pick an audio track; the choice sticks for the rest of the queue.
     func selectAudioTrack(_ id: Int) {
-        if var choice = served {
+        if var choice = served, !choice.direct {
             guard id != choice.audio else { return }
             choice.audio = id
             served = choice
@@ -640,7 +820,7 @@ final class PlayerModel: NSObject, ObservableObject {
 
     /// Pick a subtitle track, or -1 for none; the choice sticks for the queue.
     func selectSubtitleTrack(_ id: Int) {
-        if var choice = served {
+        if var choice = served, !choice.direct {
             let wanted: Int? = id < 0 ? nil : id
             guard wanted != choice.subtitle else { return }
             choice.subtitle = wanted
@@ -700,6 +880,11 @@ final class PlayerModel: NSObject, ObservableObject {
     }
 
     static let remoteCachingMs = 10_000
+    /// For the file read from the server: what must be in before playback starts or resumes after
+    /// a jump, and how much the read-ahead behind it may hold (128 MB: five minutes of a 3.5 Mb/s
+    /// film, half a minute of a 4K remux).
+    static let directCachingMs = 3_000
+    static let prefetchKiB = 128 * 1024
 
     /// The file lives on a network share (NAS, another computer), not on a disk of this Mac.
     nonisolated static func isRemote(_ url: URL) -> Bool {
@@ -803,7 +988,8 @@ final class PlayerModel: NSObject, ObservableObject {
         // Read the engine rather than the cached `time`: time notifications
         // can go quiet, and a position that stops advancing is a viewing lost.
         let engine = Double(player.time.intValue) / 1000.0
-        let position = engine > 0 ? engine : time
+        // Mid-jump the engine still reports the spot being left: the one asked for is the viewing.
+        let position = seekTarget ?? (engine > 0 ? engine : time)
         guard position > 0 else { return }
         if !force {
             if Date().timeIntervalSince(lastPersist) < 2 { return }
@@ -822,7 +1008,9 @@ final class PlayerModel: NSObject, ObservableObject {
         // even when the value is the same, and this runs four times a second
         // for the whole film. So only what actually changed is written.
         let now = Double(player.time.intValue) / 1000.0
-        if now != time { time = now }
+        // Until a jump has landed, the engine may still report the old spot: keep showing the new one.
+        settleSeek()
+        if seekTarget == nil, now != time { time = now }
 
         // State notifications can be missed (the transition to .playing may
         // land before the delegate is attached), which would leave the spinner
@@ -830,7 +1018,7 @@ final class PlayerModel: NSObject, ObservableObject {
         // trust them for liveness.
         let live = player.isPlaying
         if live != isPlaying { isPlaying = live }
-        if live && isBuffering { isBuffering = false }
+        if live && isBuffering && seekTarget == nil { isBuffering = false }
         if duration > 0 && time > 3 {
             hasPlayed = true
             openWatchdog?.cancel()
@@ -847,6 +1035,11 @@ final class PlayerModel: NSObject, ObservableObject {
         if let resume = pendingResume, duration > 0, player.isSeekable {
             pendingResume = nil
             player.time = VLCTime(int: Int32(resume * 1000))
+            // Shown at once, as a jump would be, rather than the first seconds of the film.
+            seekTarget = resume
+            time = resume
+            lastSeekAt = .now
+            resetBuffered(at: resume)
         }
         persistProgress()
     }
@@ -855,12 +1048,12 @@ final class PlayerModel: NSObject, ObservableObject {
         switch player.state {
         case .playing:
             isPlaying = true
-            isBuffering = false
+            if seekTarget == nil { isBuffering = false }
             refreshTracks()
         case .paused:
             isPlaying = false
         case .buffering, .opening:
-            isBuffering = true
+            if !pausedByUser { isBuffering = true }
         case .ended:
             isPlaying = false
             finishCurrent()
@@ -884,7 +1077,7 @@ final class PlayerModel: NSObject, ObservableObject {
             // play, and saying so is more use than trying again.
             if current != nil, hasPlayed {
                 restartPlayback(reason: "erreur VLC en cours de lecture")
-            } else {
+            } else if !fallBackToEncoding("erreur à l'ouverture du fichier") {
                 failure = "Lecture impossible. Essayez « Ouvrir dans VLC »."
             }
         default:
@@ -930,7 +1123,9 @@ final class PlayerModel: NSObject, ObservableObject {
             lastProgressAt = .now
             return
         }
-        guard Date().timeIntervalSince(lastProgressAt) >= Self.stallTimeout else { return }
+        let justJumped = seekTarget != nil || Date().timeIntervalSince(lastSeekAt) < Self.seekStallTimeout
+        let timeout = justJumped ? Self.seekStallTimeout : Self.stallTimeout
+        guard Date().timeIntervalSince(lastProgressAt) >= timeout else { return }
         restartPlayback(reason: "horloge figée à \(Int(time))s")
     }
 
@@ -965,6 +1160,8 @@ final class PlayerModel: NSObject, ObservableObject {
             reason: "\(item.url.lastPathComponent) — \(reason) — reprise "
                   + "\(recoveryAttempts + 1)/\(Self.maxRecoveryAttempts)")
 
+        // The file itself keeps stalling: the server's encoded stream is lighter and steadier.
+        if recoveryAttempts >= Self.maxRecoveryAttempts - 1, fallBackToEncoding(reason) { return }
         guard recoveryAttempts < Self.maxRecoveryAttempts else {
             isPlaying = false
             isBuffering = false
@@ -978,7 +1175,7 @@ final class PlayerModel: NSObject, ObservableObject {
         // Land a moment before the freeze rather than on it: VLC seeks to the
         // nearest keyframe, and coming in just ahead of whatever stopped it
         // is what lets the demuxer read through that spot.
-        let resumeAt = max(0, time - 3)
+        let resumeAt = max(0, (seekTarget ?? time) - 3)
         persistProgress(force: true)
 
         load(item, resumingAt: resumeAt)

@@ -411,8 +411,8 @@ def rewatch_resume():
     app = App(support, [FILM])
     try:
         app.wait_until_time(3)
-        app.wait_for(lambda s: s.get("duration", 0) > 0, "duration")
-        app.send(f"seek {SAMPLE_SECONDS - 3}")
+        length = app.wait_for(lambda s: s.get("duration", 0) > 0, "duration")["duration"]
+        app.send(f"seek {length - 3}")
         app.wait_for(lambda s: s.get("current") == "", "film to end")
         app.send("terminate")
         app.wait_exit()
@@ -445,20 +445,25 @@ def rewatch_resume():
         app.kill()
 
 
+def server_env():
+    return {k: os.environ[k] for k in ("BIBLIFILM_E2E_SERVER", "BIBLIFILM_E2E_SERVER_TOKEN") if k in os.environ}
+
+
 def served():
-    """A film from a NAS, played through the media server: it plays in French, the audio can be
-    changed, and the viewing is kept. Needs BIBLIFILM_E2E_SERVER and BIBLIFILM_E2E_FILM."""
-    if not os.environ.get("BIBLIFILM_E2E_SERVER"):
+    """A film from a NAS, through the media server as an encoded stream: it plays in French, the
+    audio can be changed, and the viewing is kept. Needs a server and BIBLIFILM_E2E_FILM."""
+    if not server_env():
         print("  (pas de serveur : ignoré)")
         return
     support = os.path.join(WORK, "served")
-    app = App(support, [FILM])
+    app = App(support, [FILM], dict(server_env(), BIBLIFILM_E2E_QUALITY="20000000"))
     try:
         state = app.wait_until_time(3)
         check(state.get("served"), f"not played through the server: {state}")
         check("/master.m3u8" in state.get("media", ""), f"not the server's stream: {state.get('media')}")
         tracks = dict(t.split("=", 1) for t in state["audioTracks"])
-        check("VFF" in tracks.get(str(state["currentAudio"]), ""), f"French not chosen: {state['currentAudio']} of {tracks}")
+        chosen = tracks.get(str(state["currentAudio"]), "")
+        check(any(w in chosen for w in ("VFF", "French", "Français", "[fr")), f"French not chosen: {state['currentAudio']} of {tracks}")
         other = next(int(i) for i in tracks if int(i) != state["currentAudio"])
         app.send(f"seek 60")
         app.wait_until_time(61)
@@ -466,6 +471,88 @@ def served():
         state = app.wait_for(lambda s: s.get("currentAudio") == other and s.get("time", 0) > 61 and s.get("isPlaying"),
                              "the other audio track, at the same moment", timeout=60)
         print(f"  {state['served']} · audio {tracks[str(other)]} à {state['time']:.0f}s")
+        app.send("terminate")
+        app.wait_exit()
+    finally:
+        app.kill()
+
+
+def served_direct():
+    """A film from a NAS, read from the server as the file itself (the default): jumps land fast
+    and add up, a pause pressed while it loads holds, the bar shows what is loaded ahead, and the
+    audio changes in place. Needs a server and BIBLIFILM_E2E_FILM (a path the server knows)."""
+    if not server_env():
+        print("  (pas de serveur : ignoré)")
+        return
+    support = os.path.join(WORK, "served_direct")
+    app = App(support, [FILM], server_env())
+    try:
+        start = time.time()
+        state = app.wait_until_time(3)
+        print(f"  démarrage {time.time() - start:.1f}s · {state['served']}")
+        check(state.get("served"), f"not played through the server: {state}")
+        check("/stream" in state.get("media", ""), f"not the file itself: {state.get('media')}")
+        media = state["media"]
+        state = app.wait_for(lambda s: s.get("bufferedUntil", -1) > s.get("time", 0) + 30,
+                             "half a minute loaded ahead", timeout=40)
+        print(f"  chargé jusqu'à {state['bufferedUntil']:.0f}s à {state['time']:.0f}s")
+
+        # A long jump forward, timed.
+        app.send("seek 1500")
+        start = time.time()
+        state = app.wait_for(lambda s: 1500 <= s.get("time", 0) and s.get("isPlaying")
+                             and s.get("seekTarget", -1) < 0 and not s.get("isBuffering"), "the jump to 1500s", timeout=20)
+        print(f"  saut à 25 min : {time.time() - start:.1f}s")
+        check(state["bufferedUntil"] >= 1495, f"loaded part not moved with the jump: {state['bufferedUntil']}")
+
+        # Three quick presses of → add up to thirty seconds.
+        for _ in range(3):
+            app.send("skip 10")
+        state = app.wait_for(lambda s: s.get("time", 0) >= 1528 and s.get("isPlaying")
+                             and s.get("seekTarget", -1) < 0, "three skips adding up", timeout=20)
+        check(state["time"] < 1545, f"skips did not add up to 30s: {state['time']}")
+
+        # Pause pressed while a jump is still loading: it holds once loaded.
+        app.send("seek 3000")
+        app.send("toggle")
+        time.sleep(8)
+        state = app.state()
+        check(state.get("pausedByUser") and not state.get("isPlaying") and not state.get("wantsToPlay"),
+              f"pause during loading did not hold: {state}")
+        check(abs(state["time"] - 3000) < 8, f"paused away from the jump: {state['time']}")
+        app.send("toggle")
+        state = app.wait_until_time(3002)
+        print(f"  pause pendant le chargement tenue, reprise à {state['time']:.0f}s")
+
+        # The audio changes in place: same file, no reload.
+        tracks = dict(t.split("=", 1) for t in state["audioTracks"])
+        if len(tracks) > 1:
+            other = next(int(i) for i in tracks if int(i) != state["currentAudio"])
+            app.send(f"audio {other}")
+            state = app.wait_for(lambda s: s.get("currentAudio") == other and s.get("isPlaying"), "the other audio")
+            check(state["media"] == media, "audio change reloaded the film")
+            print(f"  audio → {tracks[str(other)]} · sous-titres {len(state['subtitleTracks'])}")
+        app.send("terminate")
+        app.wait_exit()
+    finally:
+        app.kill()
+    record = app.records().get(FILM, {})
+    check(abs(record.get("position", 0) - state["time"]) < 10, f"viewing not kept: {record}")
+
+
+def served_fallback():
+    """The file itself cannot be had from the server: the film plays anyway, as an encoded stream."""
+    if not server_env():
+        print("  (pas de serveur : ignoré)")
+        return
+    support = os.path.join(WORK, "served_fallback")
+    app = App(support, [FILM], dict(server_env(), BIBLIFILM_E2E_BREAK_DIRECT="1"))
+    try:
+        start = time.time()
+        state = app.wait_until_time(3)
+        check("/master.m3u8" in state.get("media", ""), f"not the encoded stream: {state.get('media')}")
+        check(not state.get("failure"), f"error shown: {state['failure']}")
+        print(f"  {state['served']} après {time.time() - start:.1f}s")
         app.send("terminate")
         app.wait_exit()
     finally:
@@ -580,7 +667,7 @@ def scrub_preview():
 SCENARIOS = [quit_menu, quit_keyboard, quit_fullscreen, quit_paused, quit_appleevent, sigterm, force_quit,
              close_window, escape, resume_after_quit, next_episode, next_in_credits, end_of_file,
              next_slow_server, end_slow_server,
-             rewatch_resume, scrub_preview, served, served_next, served_end]
+             rewatch_resume, scrub_preview, served, served_direct, served_fallback, served_next, served_end]
 
 
 def main():

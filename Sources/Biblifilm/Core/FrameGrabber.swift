@@ -42,13 +42,17 @@ final class FrameGrabber: @unchecked Sendable {
         let vlc = LibVLC.shared
         guard vlc.isAvailable,
               let instance = OpaquePointer(VLCLibrary.shared().instance as UnsafeMutableRawPointer?),
-              let media = url.path.withCString({ vlc.mediaNewPath(instance, $0) })
+              let media = url.isFileURL
+                ? url.path.withCString({ vlc.mediaNewPath(instance, $0) })
+                : url.absoluteString.withCString({ vlc.mediaNewLocation(instance, $0) })
         else { return nil }
 
         // Pictures only: no sound, no subtitles burnt into the stills.
         var options = [":no-audio", ":no-spu", ":no-sub-autodetect-file"]
         // Across the network, keep this player from reading far ahead: only the film needs that.
-        if (try? url.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false {
+        if !url.isFileURL {
+            options.append(":network-caching=300")
+        } else if (try? url.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false {
             options.append(":file-caching=300")
         }
         for option in options {
@@ -214,6 +218,7 @@ private struct LibVLC {
 
     let isAvailable: Bool
     let mediaNewPath: @convention(c) (OpaquePointer?, UnsafePointer<CChar>) -> OpaquePointer?
+    let mediaNewLocation: @convention(c) (OpaquePointer?, UnsafePointer<CChar>) -> OpaquePointer?
     let mediaAddOption: @convention(c) (OpaquePointer?, UnsafePointer<CChar>) -> Void
     let mediaRelease: @convention(c) (OpaquePointer?) -> Void
     let playerNew: @convention(c) (OpaquePointer?) -> OpaquePointer?
@@ -237,6 +242,7 @@ private struct LibVLC {
             return unsafeBitCast(LibVLC.unavailable, to: T.self)
         }
         mediaNewPath = load("libvlc_media_new_path")
+        mediaNewLocation = load("libvlc_media_new_location")
         mediaAddOption = load("libvlc_media_add_option")
         mediaRelease = load("libvlc_media_release")
         playerNew = load("libvlc_media_player_new_from_media")

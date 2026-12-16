@@ -95,15 +95,21 @@ dans une saga, **Retirer de la saga**. Le choix est gardé d'une analyse à l'au
 
 ### Lecture par le serveur (comme Jellyfin)
 
-Lire un film d'un NAS en Wi-Fi, c'est faire passer tout le fichier par le réseau (30 Mb/s pour un
-1080p, bien plus pour un remux 4K). Si un serveur Jellyfin tourne sur la machine qui garde les films,
-Biblifilm peut lui demander le film à un débit que le Wi-Fi supporte : Réglages → **Serveur**,
-« Rechercher » trouve le serveur, on se connecte avec son compte Jellyfin, puis on choisit la qualité
-(d'origine, 20, 8 ou 4 Mb/s). Biblifilm garde sa bibliothèque, ses jaquettes, ses sagas et son
-historique ; Jellyfin ne fournit que le flux. Les pistes audio et sous-titres restent au choix (le
-flux repart au même moment), le français d'abord. Si le serveur ne répond pas ou n'a pas le film, il
-est lu directement, comme avant. Les films doivent être dans une médiathèque de ce Jellyfin.
-Seules les parties stables de l'API de Jellyfin sont utilisées (connexion, liste, flux HLS).
+Si un serveur Jellyfin tourne sur la machine qui garde les films, Biblifilm peut lui demander le
+film plutôt que de le lire à travers le partage réseau : Réglages → **Serveur**, « Rechercher » trouve
+le serveur, on se connecte avec son compte Jellyfin. Le film arrive alors même quand le partage n'est
+pas monté. Biblifilm garde sa bibliothèque, ses jaquettes, ses sagas et son historique ; Jellyfin ne
+fournit que le film.
+
+Par défaut (« Fichier d'origine »), le serveur envoie le fichier tel quel, sans rien réencoder : VLC
+le lit par morceaux comme un fichier local, donc un saut dans le film arrive en moins d'une seconde,
+et toutes les pistes audio et sous-titres (y compris les .srt posés à côté) se changent sur place.
+Une lecture anticipée charge plusieurs minutes d'avance, montrées en clair sur la barre. Si le fichier
+ne s'ouvre pas ou bloque à répétition, Biblifilm passe seul à un flux réencodé (20 Mb/s). Les
+qualités 20, 8 et 4 Mb/s font réencoder le film par le serveur, pour une connexion lente ou à
+distance. Si le serveur ne répond pas ou n'a pas le film, il est lu directement, comme avant. Les
+films doivent être dans une médiathèque de ce Jellyfin. Seules les parties stables de l'API de
+Jellyfin sont utilisées (connexion, liste, fichier, flux HLS).
 
 ## Nouveaux fichiers : rien à faire
 

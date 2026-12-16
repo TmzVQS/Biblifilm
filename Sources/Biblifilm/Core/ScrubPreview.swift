@@ -100,7 +100,7 @@ final class ScrubPreview: NSObject, ObservableObject {
 
         self.url = url
         self.duration = duration
-        remote = url.map { (try? $0.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false } ?? false
+        remote = url.map { !$0.isFileURL || (try? $0.resourceValues(forKeys: [.volumeIsLocalKey]))?.volumeIsLocal == false } ?? false
         // Around 240 stills across the film, never finer than five seconds:
         // fine enough that neighbouring positions look different, coarse
         // enough that a slow sweep reuses what is already decoded.
@@ -269,8 +269,11 @@ final class ScrubPreview: NSObject, ObservableObject {
     /// list instead: a local parse, about 60ms.
     private static func stillSize(for url: URL) async -> CGSize? {
         let media = VLCMedia(url: url)
-        media.parse(options: [], timeout: 2000)
-        for _ in 0..<110 where media.parsedStatus != .done {
+        // From the server, the parse reads over the network, which may be busy filling the film's
+        // read-ahead: allow it longer.
+        let network = !url.isFileURL
+        media.parse(options: network ? VLCMediaParsingOptions(rawValue: 1) : [], timeout: network ? 6000 : 2000)
+        for _ in 0..<(network ? 310 : 110) where media.parsedStatus != .done {
             try? await Task.sleep(nanoseconds: 20_000_000)
         }
         guard let video = media.tracksInformation

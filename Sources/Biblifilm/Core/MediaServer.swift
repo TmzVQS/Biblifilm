@@ -24,10 +24,16 @@ enum MediaServer {
     static let userIdKey = "serverUserId"
     static let qualityKey = "serverQuality"
 
-    /// The bitrates offered, in bits per second. The first one is "as it is": high enough that
-    /// Jellyfin copies the picture of nearly any film rather than re-encoding it.
+    /// The bitrates offered, in bits per second. 0 is the file itself, sent as it is stored:
+    /// nothing is encoded on the server, VLC reads the file by byte ranges as it would a local
+    /// one, so a jump in the film is one request, not a fresh encode -- the default, and what a
+    /// home network carries easily. The others are HLS streams the server encodes at that rate,
+    /// for a weak connection.
+    static let directQuality = 0
+    /// What a film falls back to when the file itself will not play or keeps stalling.
+    static let fallbackQuality = 20_000_000
     static let qualities: [(bitrate: Int, label: String)] = [
-        (120_000_000, "Qualité d'origine"),
+        (directQuality, "Fichier d'origine"),
         (20_000_000, "Haute (20 Mb/s)"),
         (8_000_000, "Moyenne (8 Mb/s)"),
         (4_000_000, "Faible (4 Mb/s)"),
@@ -37,8 +43,20 @@ enum MediaServer {
     static var address: String { defaults.string(forKey: addressKey) ?? "" }
     static var user: String { defaults.string(forKey: userKey) ?? "" }
     static var quality: Int {
+        migrateQuality()
+        guard defaults.object(forKey: qualityKey) != nil else { return directQuality }
         let saved = defaults.integer(forKey: qualityKey)
-        return saved > 0 ? saved : 8_000_000
+        return qualities.contains { $0.bitrate == saved } ? saved : directQuality
+    }
+    static var isDirect: Bool { quality == directQuality }
+
+    /// Before 1.4.7, "Qualité d'origine" was an HLS stream at 120 Mb/s: the server still cut the film
+    /// into segments, and every jump in it restarted that work. It now means the file itself.
+    static func migrateQuality() {
+        guard !defaults.bool(forKey: "serverQualityDirect") else { return }
+        defaults.set(true, forKey: "serverQualityDirect")
+        let saved = defaults.integer(forKey: qualityKey)
+        if saved == 120_000_000 || saved == 0 { defaults.set(directQuality, forKey: qualityKey) }
     }
     static var isSignedIn: Bool { token != nil && defaults.string(forKey: userIdKey) != nil }
 
@@ -57,6 +75,8 @@ enum MediaServer {
 
     /// End-to-end tests only: a local file is played through the server as if it were on a NAS.
     nonisolated(unsafe) static var streamEverything = false
+    /// End-to-end tests only: the file itself cannot be had, so the encoded stream must take over.
+    nonisolated(unsafe) static var breakDirect = false
 
     /// Stays the same for this Mac, so the server lists one device, not one per launch.
     static var deviceId: String {
@@ -220,8 +240,41 @@ enum MediaServer {
         let audio: [Track]
         let subtitles: [Track]
         let defaultAudio: Int?
+        /// Subtitles kept beside the film (an .srt next to the .mkv): the file itself does not carry
+        /// them, so in direct play they are fetched apart.
+        let externalSubtitles: [(index: Int, format: String)]
+        /// Size of the file in bytes and its length in seconds, when the server knows them: what
+        /// turns bytes read into seconds of film loaded ahead.
+        let size: Int64?
+        let runtime: Double?
+        let container: String?
         let base: URL
         let token: String
+
+        /// The file itself, as stored: read by byte ranges, so a jump is one request.
+        func directURL(session: String?) -> URL? {
+            let name = "stream" + (container.map { "." + ($0.split(separator: ",").first.map(String.init) ?? $0) } ?? "")
+            let id = MediaServer.breakDirect ? "0000" : itemId
+            guard var parts = URLComponents(url: base.appendingPathComponent("Videos/\(id)/\(name)"),
+                                            resolvingAgainstBaseURL: false) else { return nil }
+            parts.queryItems = [
+                .init(name: "static", value: "true"),
+                .init(name: "MediaSourceId", value: sourceId),
+                .init(name: "DeviceId", value: MediaServer.deviceId),
+                .init(name: "api_key", value: token),
+            ]
+            if let session { parts.queryItems?.append(.init(name: "PlaySessionId", value: session)) }
+            return parts.url
+        }
+
+        /// An external subtitle file, in its own format (SubRip when the server does not say).
+        func subtitleURL(index: Int, format: String) -> URL? {
+            guard var parts = URLComponents(
+                url: base.appendingPathComponent("Videos/\(itemId)/\(sourceId)/Subtitles/\(index)/0/Stream.\(format)"),
+                resolvingAgainstBaseURL: false) else { return nil }
+            parts.queryItems = [.init(name: "api_key", value: token)]
+            return parts.url
+        }
 
         /// The HLS stream for the chosen tracks. A new play session each time, so a change of
         /// track starts a fresh encode instead of resuming the old one.
@@ -271,6 +324,7 @@ enum MediaServer {
             throw Failure(message: "Le serveur ne sait pas lire ce fichier.")
         }
         var audio: [Track] = [], subtitles: [Track] = []
+        var external: [(index: Int, format: String)] = []
         var defaultAudio: Int?
         for stream in array(source, "MediaStreams") ?? [] {
             guard let index = int(stream, "Index") else { continue }
@@ -282,11 +336,38 @@ enum MediaServer {
                 if bool(stream, "IsDefault") == true && defaultAudio == nil { defaultAudio = index }
             case "Subtitle":
                 subtitles.append(Track(index: index, name: name))
+                if bool(stream, "IsExternal") == true {
+                    external.append((index, subtitleFormat(string(stream, "Codec"))))
+                }
             default: break
             }
         }
+        let ticks = (value(source, "RunTimeTicks") as? NSNumber)?.doubleValue
         return Stream(itemId: itemId, sourceId: sourceId, audio: audio, subtitles: subtitles,
-                      defaultAudio: defaultAudio ?? audio.first?.index, base: base, token: token)
+                      defaultAudio: defaultAudio ?? audio.first?.index, externalSubtitles: external,
+                      size: (value(source, "Size") as? NSNumber)?.int64Value,
+                      runtime: ticks.map { $0 / 10_000_000 },
+                      container: string(source, "Container"), base: base, token: token)
+    }
+
+    /// The extension the server converts an external subtitle to: its own when VLC reads it as is.
+    static func subtitleFormat(_ codec: String?) -> String {
+        switch codec?.lowercased() {
+        case "ass", "ssa": return codec!.lowercased()
+        case "vtt", "webvtt": return "vtt"
+        default: return "srt"
+        }
+    }
+
+    /// Whether the server hands out the file itself: one byte of it, asked for as VLC would. VLC
+    /// takes its time to give up on a refusal; this answers in a fraction of a second on a LAN.
+    static func canReadDirectly(_ stream: Stream) async -> Bool {
+        guard let url = stream.directURL(session: nil) else { return false }
+        var request = URLRequest(url: url, timeoutInterval: 6)
+        request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let status = (response as? HTTPURLResponse)?.statusCode else { return false }
+        return (200..<300).contains(status)
     }
 
     /// Lets the server stop encoding a film that is no longer watched.
@@ -303,6 +384,18 @@ enum MediaServer {
 
     private static func itemId(for url: URL, base: URL, token: String, userId: String) async throws -> String? {
         if let match = lookup(url) { return match }
+        try await buildIndex(base: base, token: token, userId: userId)
+        return lookup(url)
+    }
+
+    /// Lists the server's videos ahead of time, at launch, so the first film does not wait for it.
+    static func warmUp() {
+        guard isEnabled, let base = baseURL(from: address), let token,
+              let userId = defaults.string(forKey: userIdKey) else { return }
+        Task.detached { try? await buildIndex(base: base, token: token, userId: userId) }
+    }
+
+    private static func buildIndex(base: URL, token: String, userId: String) async throws {
         let answer = try await json(base, "Users/\(userId)/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Video&Fields=Path",
                                     token: token)
         var byName: [String: [(id: String, path: String)]] = [:]
@@ -311,7 +404,6 @@ enum MediaServer {
             byName[key((path as NSString).lastPathComponent), default: []].append((id, path))
         }
         index = (.now, byName)
-        return lookup(url)
     }
 
     private static func lookup(_ url: URL) -> String? {

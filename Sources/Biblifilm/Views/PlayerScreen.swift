@@ -44,7 +44,7 @@ struct PlayerScreen: View {
                          onScroll: { lastScroll = .now })
                 .ignoresSafeArea()
 
-            if player.isBuffering {
+            if player.isBuffering && !player.pausedByUser {
                 ProgressView().controlSize(.large).tint(.white)
             }
 
@@ -72,15 +72,15 @@ struct PlayerScreen: View {
             startIdleWatcher()
             installKeyMonitor()
             fullScreen = isWindowFullScreen
-            preview.configure(url: item?.url, duration: player.duration)
+            preview.configure(url: player.previewURL, duration: player.duration)
             // The drawable is attached a runloop later; wait for the window.
             DispatchQueue.main.async { hideTitleBar() }
         }
-        .onChange(of: player.current?.id) { _, _ in
-            preview.configure(url: player.current?.url, duration: player.duration)
+        .onChange(of: player.previewURL) { _, url in
+            preview.configure(url: url, duration: player.duration)
         }
         .onChange(of: player.duration) { _, length in
-            preview.configure(url: player.current?.url, duration: length)
+            preview.configure(url: player.previewURL, duration: length)
         }
         .onReceive(NotificationCenter.default.publisher(
             for: NSWindow.didEnterFullScreenNotification)) { _ in fullScreen = true }
@@ -219,7 +219,7 @@ struct PlayerScreen: View {
 
             HStack(spacing: 16) {
                 controlButton("gobackward.10") { player.skip(-10) }
-                controlButton(player.isPlaying ? "pause.fill" : "play.fill", size: 22) {
+                controlButton(player.wantsToPlay ? "pause.fill" : "play.fill", size: 22) {
                     player.togglePlay()
                 }
                 controlButton("goforward.10") { player.skip(10) }
@@ -279,6 +279,12 @@ struct PlayerScreen: View {
                     : (player.duration > 0 ? player.time / player.duration : 0)
                 ZStack(alignment: .leading) {
                     Capsule().fill(.white.opacity(0.22))
+                    // What is already loaded ahead, for a film read from the server.
+                    if let loaded = player.bufferedUntil, player.duration > 0 {
+                        Capsule().fill(.white.opacity(0.45))
+                            .frame(width: max(0, geo.size.width * min(1, loaded / player.duration)))
+                            .animation(.linear(duration: 0.4), value: loaded)
+                    }
                     Capsule().fill(Theme.accent)
                         .frame(width: max(0, geo.size.width * fraction))
                     Circle()

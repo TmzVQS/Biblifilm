@@ -56,6 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var signalSources: [DispatchSourceSignal] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        MediaServer.migrateQuality()
+        MediaServer.warmUp()
         // Before anything creates a player: libvlc only hands its log to
         // whoever is listening when a message is emitted, and the messages
         // worth having are the ones from the playback that later breaks.
