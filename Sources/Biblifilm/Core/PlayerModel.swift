@@ -254,6 +254,13 @@ final class PlayerModel: NSObject, ObservableObject {
                 do { stream = try await MediaServer.stream(for: item.url) } catch { problem = error.localizedDescription }
             }
             var bitrate = MediaServer.quality
+            // La qualité choisie est un plafond : un film déjà plus léger (un DVDRip, par exemple) part
+            // tel quel. Le réencoder demanderait plus au réseau que le fichier lui-même, et ferait
+            // travailler le serveur pour rien.
+            if let stream, bitrate != MediaServer.directQuality, let rate = Self.fileRate(stream),
+               rate <= Double(bitrate) * 0.9 {
+                bitrate = MediaServer.directQuality
+            }
             if let stream, bitrate == MediaServer.directQuality, !(await MediaServer.canReadDirectly(stream)) {
                 bitrate = MediaServer.fallbackQuality
             }
@@ -291,6 +298,12 @@ final class PlayerModel: NSObject, ObservableObject {
 
     /// The file itself will not play, or keeps stalling: have the server encode it instead, at the
     /// same spot, with the tracks in use. Returns false when that is already what is playing.
+    /// Débit moyen du fichier (bits/s), d'après sa taille et sa durée.
+    private static func fileRate(_ stream: MediaServer.Stream) -> Double? {
+        guard let size = stream.size, size > 0, let runtime = stream.runtime, runtime > 0 else { return nil }
+        return Double(size) * 8 / runtime
+    }
+
     private func fallBackToEncoding(_ why: String) -> Bool {
         guard var choice = served, choice.direct, let item = current, choice.itemID == item.id else { return false }
         // The tracks VLC was playing, as the server numbers them.

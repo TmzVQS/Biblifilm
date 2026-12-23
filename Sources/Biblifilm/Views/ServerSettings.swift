@@ -38,7 +38,7 @@ struct ServerSettings: View {
                     ForEach(MediaServer.qualities, id: \.bitrate) { Text($0.label).tag($0.bitrate) }
                 }
                 .disabled(!signedIn)
-                Text("« Fichier d'origine » envoie le film tel quel : rien n'est réencodé, les sauts sont rapides, toutes les pistes et sous-titres sont là. S'il ne démarre pas ou bloque, Biblifilm passe seul à un flux réencodé. Les autres qualités font réencoder le film par le serveur, pour une connexion lente ou à distance.")
+                Text("« Fichier d'origine » envoie le film tel quel : rien n'est réencodé, les sauts sont rapides, toutes les pistes et sous-titres sont là. S'il ne démarre pas ou bloque, Biblifilm passe seul à un flux réencodé. Les autres qualités sont un plafond, pour une connexion lente ou à distance : un film plus lourd est réencodé par le serveur, un film plus léger (un DVDRip, par exemple) est envoyé tel quel, ce qui demande moins au réseau.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
