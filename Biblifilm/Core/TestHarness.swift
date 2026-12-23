@@ -54,6 +54,23 @@ enum TestHarness {
             SMBLibrary.add(.init(host: s[0], path: s[1], user: s[2]), password: s[3])
             log("partage ajouté : \(s[0])/\(s[1])")
         }
+        // Ne retire que les fichiers d'essai et leur historique : rien d'autre (réglages, serveur, films).
+        if args.contains("-bfRetireEssai") {
+            let films = ContainerPath.documents.appendingPathComponent("Films")
+            for name in ["Le Grand Essai (2019).mkv", "Essai 4K HDR (2021).mkv", "Copie.mkv", "Copie.srt", "Copie.fr.srt", "Copies.srt"] {
+                try? FileManager.default.removeItem(at: films.appendingPathComponent(name))
+            }
+            if (try? FileManager.default.contentsOfDirectory(atPath: films.path))?.isEmpty == true {
+                try? FileManager.default.removeItem(at: films)
+            }
+            try? FileManager.default.removeItem(at: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Dossier choisi"))
+            for name in ["Le Grand Essai", "Essai 4K HDR", "Serie Essai", "Copie"] { WatchStore.shared.forgetFiles(named: name) }
+            for key in ["serverThroughput", "serverThroughputDate"] { UserDefaults.standard.removeObject(forKey: key) }
+            WatchStore.shared.saveNow()
+            log("essais retirés")
+            log("fin")
+            return
+        }
         // Après des essais sur le vrai iPad : plus de serveur d'essai, plus de films d'essai.
         if args.contains("-bfNettoie") {
             MediaServer.signOut()
