@@ -19,6 +19,10 @@ Biblifilm existe aussi pour Windows et pour Linux : des applications natives en 
 - **Windows 10 ou 11 (64 bits)** : téléchargez `Biblifilm-<version>-windows-x64.zip`, décompressez-le où vous voulez et lancez `Biblifilm.exe`. Rien à installer. Au premier lancement, SmartScreen peut bloquer l'app (elle n'est pas signée) : **Informations complémentaires** → **Exécuter quand même**. La vidéo est lue dans la fenêtre par **libVLC**, comme sur Mac avec VLCKit : VLC est inclus dans le zip, rien à installer. Le code est sur la branche [`windows`](https://github.com/TmzVQS/Biblifilm/tree/windows/windows).
 - **Linux x86_64** : téléchargez `Biblifilm-<version>-linux-x86_64.AppImage`, rendez-le exécutable (`chmod +x`) et lancez-le. La vidéo est lue dans la fenêtre par libmpv, inclus dans l'AppImage. Le code est sur la branche [`linux`](https://github.com/TmzVQS/Biblifilm/tree/linux/linux).
 
+## iPad
+
+Biblifilm existe aussi pour **iPad** (iPadOS 17+) : films sur l'iPad ou par le Wi-Fi depuis Jellyfin ou un NAS. Le fichier `.ipa` (non signé, à signer avec votre propre compte Apple, par exemple avec [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner)) et les captures sont sur la branche [`ipadOS`](https://github.com/TmzVQS/Biblifilm/tree/ipadOS).
+
 ## Build
 
 ```bash
