@@ -40,6 +40,42 @@ enum TestHarness {
             SMBLibrary.add(.init(host: s[0], path: s[1], user: s[2]), password: s[3])
             log("partage ajouté : \(s[0])/\(s[1])")
         }
+        // Après des essais sur le vrai iPad : plus de serveur d'essai, plus de films d'essai.
+        if args.contains("-bfNettoie") {
+            MediaServer.signOut()
+            for key in [MediaServer.enabledKey, MediaServer.addressKey, MediaServer.userKey, MediaServer.qualityKey,
+                        "serverThroughput", "serverThroughputDate", "smbShares", "fillsScreen"] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+            let docs = ContainerPath.documents
+            for name in ["Films/Le Grand Essai (2019).mkv", "Films/Essai 4K HDR (2021).mkv"] {
+                let url = docs.appendingPathComponent(name)
+                try? FileManager.default.removeItem(at: url)
+            }
+            let films = docs.appendingPathComponent("Films")
+            if (try? FileManager.default.contentsOfDirectory(atPath: films.path))?.isEmpty == true {
+                try? FileManager.default.removeItem(at: films)
+            }
+            for name in ["Le Grand Essai", "Essai 4K HDR", "Serie Essai"] { WatchStore.shared.forgetFiles(named: name) }
+            WatchStore.shared.saveNow()
+            log("nettoyé : \((try? FileManager.default.contentsOfDirectory(atPath: docs.path)) ?? [])")
+            log("fin")
+            return
+        }
+        if let s = value(after: "-bfDebit", count: 1), let url = URL(string: s[0]) {
+            Task {
+                for round in 1...3 {
+                    let t0 = Date()
+                    do {
+                        let (data, _) = try await URLSession.shared.data(from: url)
+                        let dt = Date().timeIntervalSince(t0)
+                        log(String(format: "débit %d : %.1f Mo en %.1f s = %.0f Mb/s", round, Double(data.count) / 1e6, dt, Double(data.count) * 8 / 1e6 / dt))
+                    } catch { log(String(format: "débit %d ERREUR après %.1f s : %@", round, Date().timeIntervalSince(t0), error.localizedDescription)) }
+                }
+                log("fin")
+            }
+            return
+        }
         if let s = value(after: "-bfListeSMB", count: 3), let url = URL(string: s[0]) {
             Task {
                 do {
@@ -116,6 +152,22 @@ enum TestHarness {
         return nil
     }
 
+    /// Temps processeur de l'appli (tous fils), en secondes.
+    private static func cpuSeconds() -> Double {
+        var u = rusage(); getrusage(RUSAGE_SELF, &u)
+        return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6
+    }
+
+    /// Mémoire comptée par iOS pour l'appli (celle qui la fait fermer si elle grossit trop).
+    private static func footprintMB() -> Double {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let r = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return r == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
+    }
+
     /// Lit un film pendant 20 s en écrivant l'état chaque seconde : l'essai met l'appli en arrière-plan
     /// puis la rouvre depuis l'extérieur, et vérifie qu'elle s'est mise en pause, position gardée.
     @MainActor private static func background(_ item: MediaItem, model: LibraryModel) async {
@@ -124,8 +176,15 @@ enum TestHarness {
         model.play(item, fromStart: true)
         guard await waitUntil(30, { p.isPlaying && p.time > 0.5 }) != nil else { log("ne démarre pas"); return }
         log("PRET")
-        for _ in 0..<20 {
+        var cpu = cpuSeconds()
+        let seconds = value(after: "-bfDuree", count: 1).flatMap { Int($0[0]) } ?? 20
+        for _ in 0..<seconds {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
+            let now = cpuSeconds()
+            let media = p.player.media
+            log(String(format: "processeur %.0f %% mémoire %.0f Mo images affichées=%d perdues=%d", (now - cpu) * 100, footprintMB(),
+                       media.map { Int($0.statistics.displayedPictures) } ?? -1, media.map { Int($0.statistics.lostPictures) } ?? -1))
+            cpu = now
             let phase = UIApplication.shared.applicationState == .active ? "devant" : "derrière"
             log("\(phase) \(state(p)) gardé=\(String(format: "%.1f", WatchStore.shared.record(for: item.url.path)?.position ?? -1))")
         }
@@ -209,6 +268,18 @@ enum TestHarness {
         let got = await waitUntil(20, { preview.image != nil && !preview.isStale })
         log(got.map { String(format: "vignette en %.1f s (%.0fx%.0f)", $0, preview.image?.size.width ?? 0, preview.image?.size.height ?? 0) }
             ?? "vignette ABSENTE")
+        for fraction in [0.2, 0.8, 0.21] {
+            preview.request(fraction: fraction)
+            let t = await waitUntil(20, { preview.image != nil && !preview.isStale })
+            log(t.map { String(format: "vignette à %.0f %% en %.2f s", fraction * 100, $0) } ?? "vignette à \(fraction) ABSENTE")
+        }
+        // Barre lâchée : le lecteur caché doit se fermer et ne plus rien coûter.
+        for label in ["juste après", "8 s après"] {
+            if label == "8 s après" { try? await Task.sleep(nanoseconds: 8_000_000_000) }
+            let c0 = cpuSeconds()
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            log(String(format: "%@ : processeur %.0f %% mémoire %.0f Mo", label, (cpuSeconds() - c0) * 50, footprintMB()))
+        }
         p.close()
     }
 }

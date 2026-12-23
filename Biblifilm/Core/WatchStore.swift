@@ -133,6 +133,14 @@ final class WatchStore: ObservableObject {
         for item in items { setWatched(watched, for: item) }
     }
 
+    #if DEBUG
+    /// Essais : oublie les fiches des fichiers dont le nom contient ce texte.
+    func forgetFiles(named text: String) {
+        records = records.filter { !(($0.key as NSString).lastPathComponent.contains(text)) }
+        scheduleSave()
+    }
+    #endif
+
     func clearProgress(for item: MediaItem) {
         records.removeValue(forKey: item.id)
         scheduleSave()

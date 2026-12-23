@@ -48,3 +48,31 @@ struct IPadTests {
         #expect(SMBLibrary.password(host: share.host, user: "essai") == nil, "le mot de passe part avec le dernier partage")
     }
 }
+
+@Suite("Qualité selon le débit du Wi-Fi")
+struct ThroughputTests {
+    @Test("Le flux encodé choisi tient dans le débit mesuré, avec de la marge", arguments: [
+        (nil as Double?, 20_000_000), (60e6, 20_000_000), (13e6, 8_000_000), (9e6, 4_000_000), (2e6, 4_000_000),
+    ])
+    func fitting(throughput: Double?, expected: Int) {
+        #expect(MediaServer.encodedQuality(fitting: throughput) == expected)
+    }
+
+    @Test("Un flux encodé qui bloque descend d'un cran, jusqu'au plus bas")
+    func stepping() {
+        #expect(MediaServer.lowerQuality(than: 20_000_000) == 8_000_000)
+        #expect(MediaServer.lowerQuality(than: 8_000_000) == 4_000_000)
+        #expect(MediaServer.lowerQuality(than: 4_000_000) == nil)
+    }
+
+    @Test("Le débit retenu s'oublie au bout d'une heure")
+    func memory() {
+        let d = UserDefaults.standard
+        let saved = (d.object(forKey: "serverThroughput"), d.object(forKey: "serverThroughputDate"))
+        defer { d.set(saved.0, forKey: "serverThroughput"); d.set(saved.1, forKey: "serverThroughputDate") }
+        MediaServer.rememberThroughput(9e6)
+        #expect(MediaServer.measuredThroughput == 9e6)
+        d.set(Date().addingTimeInterval(-3700), forKey: "serverThroughputDate")
+        #expect(MediaServer.measuredThroughput == nil)
+    }
+}

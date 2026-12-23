@@ -43,6 +43,35 @@ enum MediaServer {
         (4_000_000, "Faible (4 Mb/s)"),
     ]
 
+    // MARK: Débit du réseau
+
+    /// Le débit mesuré la dernière fois que la lecture a manqué de données (bits/s) : seul moment où il
+    /// dit la capacité du réseau, et non le rythme du film. Oublié au bout d'une heure : le Wi-Fi de
+    /// la pièce d'à côté n'est pas celui du salon.
+    private static let throughputKey = "serverThroughput", throughputDateKey = "serverThroughputDate"
+    static var measuredThroughput: Double? {
+        guard let date = defaults.object(forKey: throughputDateKey) as? Date, Date().timeIntervalSince(date) < 3600 else { return nil }
+        let value = defaults.double(forKey: throughputKey)
+        return value > 0 ? value : nil
+    }
+    static func rememberThroughput(_ bitsPerSecond: Double) {
+        defaults.set(bitsPerSecond, forKey: throughputKey)
+        defaults.set(Date(), forKey: throughputDateKey)
+    }
+
+    /// Le flux encodé le plus fin qui passe dans ce débit, avec de la marge (le son, les creux du
+    /// Wi-Fi) ; sans mesure, celui de secours habituel.
+    static func encodedQuality(fitting throughput: Double?) -> Int {
+        guard let throughput else { return fallbackQuality }
+        let encoded = qualities.map(\.bitrate).filter { $0 != directQuality }.sorted(by: >)
+        return encoded.first { Double($0) + 384_000 <= throughput * 0.7 } ?? encoded.last ?? fallbackQuality
+    }
+
+    /// Le cran en dessous d'un flux encodé, nil au plus bas.
+    static func lowerQuality(than bitrate: Int) -> Int? {
+        qualities.map(\.bitrate).filter { $0 != directQuality && $0 < bitrate }.max()
+    }
+
     static var isEnabled: Bool { defaults.bool(forKey: enabledKey) }
     static var address: String { defaults.string(forKey: addressKey) ?? "" }
     static var user: String { defaults.string(forKey: userKey) ?? "" }

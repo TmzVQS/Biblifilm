@@ -58,7 +58,6 @@ final class ScrubPreview: NSObject, ObservableObject {
     /// file's shape is being read.
     private var player: FrameGrabber?
     private var opening: Task<FrameGrabber?, Never>?
-    private var warmUp: Task<Void, Never>?
 
     #if DEBUG
     /// The vignette of the player on screen, for the end-to-end tests.
@@ -106,9 +105,9 @@ final class ScrubPreview: NSObject, ObservableObject {
         // enough that a slow sweep reuses what is already decoded.
         step = duration > 0 ? max(5, duration / 240) : 5
 
-        // Over the network the warm-up would read the file a second time while the film fills its
-        // buffer: the stills wait until someone actually points at the bar.
-        if url != nil && duration > 0 && player == nil && !remote { scheduleWarmUp() }
+        // Pas de lecteur caché ouvert d'avance : mesuré sur l'iPad, même en pause il décode encore
+        // (25 % de processeur et jusqu'à 360 Mo en 4K, pendant tout le film). Il s'ouvre au premier
+        // toucher de la barre (0,5 s) et se ferme peu après le dernier.
     }
 
     /// Ask for the still at `fraction` of the film; the answer lands on
@@ -155,6 +154,7 @@ final class ScrubPreview: NSObject, ObservableObject {
         // the closing black of a film makes for a useless vignette.
         let position = min(0.995, (Double(bucket) * step + step / 2) / duration)
         decoding = bucket
+        idleRelease?.cancel()
 
         // A still that never arrives -- a seek that will not land, a stretch
         // of file VLC chokes on -- must not block every later one.
@@ -200,6 +200,20 @@ final class ScrubPreview: NSObject, ObservableObject {
             wanted = nil
         }
         pump()
+        if decoding == nil { scheduleIdleRelease() }
+    }
+
+    private var idleRelease: Task<Void, Never>?
+
+    /// Plus rien à décoder : le lecteur caché est fermé après quelques secondes (les images déjà
+    /// prises restent en cache), pour ne pas décoder en douce pendant tout le film.
+    private func scheduleIdleRelease() {
+        idleRelease?.cancel()
+        idleRelease = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard !Task.isCancelled, let self, self.decoding == nil, self.opening == nil else { return }
+            self.player = nil
+        }
     }
 
     // MARK: - The hidden player
@@ -309,33 +323,9 @@ final class ScrubPreview: NSObject, ObservableObject {
             : CGSize(width: target.width, height: (target.width / aspect).rounded())
     }
 
-    /// Opening the file and showing its first picture is paid here, quietly,
-    /// a few seconds into the film, so the first still is as quick as the
-    /// rest. The delay keeps the second decoder off the opening scene, where
-    /// the film itself is still settling.
-    private func scheduleWarmUp() {
-        warmUp?.cancel()
-        warmUp = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard !Task.isCancelled, let self, let url = self.url,
-                  self.player == nil, self.decoding == nil,
-                  let player = await self.engine(for: url),
-                  !Task.isCancelled, self.decoding == nil else { return }
-            player.play()
-            for _ in 0..<100 {
-                if Task.isCancelled || self.decoding != nil { return }
-                if player.frameCount > 0 { break }
-                try? await Task.sleep(nanoseconds: 30_000_000)
-            }
-            // Leave it parked: a paused player costs nothing and is ready to
-            // seek the moment the pointer touches the bar.
-            if self.decoding == nil { player.pause() }
-        }
-    }
-
     private func teardown() {
-        warmUp?.cancel()
-        warmUp = nil
+        idleRelease?.cancel()
+        idleRelease = nil
         opening?.cancel()
         opening = nil
         // Releasing the grabber stops VLC and frees its buffer.

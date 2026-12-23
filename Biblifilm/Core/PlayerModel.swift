@@ -185,6 +185,7 @@ final class PlayerModel: NSObject, ObservableObject {
                 if live && self.isBuffering && self.seekTarget == nil { self.isBuffering = false }
                 self.settleSeek()
                 self.updateBuffered()
+                self.meterNetwork()
                 self.refreshTracks()
                 self.checkForEndOfFile()
                 self.checkForStall()
@@ -256,6 +257,12 @@ final class PlayerModel: NSObject, ObservableObject {
             if let stream, bitrate == MediaServer.directQuality, !(await MediaServer.canReadDirectly(stream)) {
                 bitrate = MediaServer.fallbackQuality
             }
+            // Le réseau a déjà manqué de débit pour un film de ce poids : le flux encodé d'emblée,
+            // plutôt que trois blocages avant d'y passer.
+            if let stream, bitrate == MediaServer.directQuality, let need = Self.fileRate(stream),
+               let have = MediaServer.measuredThroughput, need > have * 0.85 {
+                bitrate = MediaServer.encodedQuality(fitting: have)
+            }
             guard let self, !Task.isCancelled, self.current?.id == item.id else { return }
             if let stream {
                 self.served = self.serve(item, stream, bitrate: bitrate)
@@ -282,6 +289,42 @@ final class PlayerModel: NSObject, ObservableObject {
                       subtitle: subtitlePick, bitrate: bitrate)
     }
 
+    /// Le débit moyen du fichier lui-même (bits/s), quand le serveur en donne la taille et la durée.
+    private static func fileRate(_ stream: MediaServer.Stream) -> Double? {
+        guard let size = stream.size, size > 0, let runtime = stream.runtime, runtime > 0 else { return nil }
+        return Double(size) * 8 / runtime
+    }
+
+    /// Ce que le flux en cours demande au réseau (bits/s).
+    private var servedRate: Double? {
+        guard let served else { return nil }
+        return served.direct ? Self.fileRate(served.stream) : Double(served.bitrate) + 384_000
+    }
+
+    /// Octets reçus ces dernières secondes, pour savoir ce que le réseau donne vraiment.
+    private var readSamples: [(at: Date, bytes: Double)] = []
+    private var lastMeterBytes: Int32?
+
+    private func meterNetwork() {
+        guard served != nil, let media = player.media else { lastMeterBytes = nil; readSamples = []; return }
+        let read = media.statistics.readBytes
+        defer { lastMeterBytes = read }
+        guard let last = lastMeterBytes else { return }
+        let delta = UInt32(bitPattern: read) &- UInt32(bitPattern: last)
+        guard delta < 1 << 30 else { return }
+        let now = Date()
+        readSamples.append((now, Double(delta)))
+        readSamples.removeAll { now.timeIntervalSince($0.at) > 10 }
+    }
+
+    /// Le débit reçu sur les dix dernières secondes, s'il y en a au moins quatre de mesurées.
+    private var recentThroughput: Double? {
+        guard let first = readSamples.first, let last = readSamples.last else { return nil }
+        let span = last.at.timeIntervalSince(first.at)
+        guard span >= 4 else { return nil }
+        return readSamples.dropFirst().reduce(0) { $0 + $1.bytes } * 8 / span
+    }
+
     private func updateServedLabel() {
         guard let served else { servedLabel = nil; return }
         let quality = MediaServer.qualities.first { $0.bitrate == served.bitrate }?.label ?? ""
@@ -291,7 +334,16 @@ final class PlayerModel: NSObject, ObservableObject {
     /// The file itself will not play, or keeps stalling: have the server encode it instead, at the
     /// same spot, with the tracks in use. Returns false when that is already what is playing.
     private func fallBackToEncoding(_ why: String) -> Bool {
-        guard var choice = served, choice.direct, let item = current, choice.itemID == item.id else { return false }
+        guard var choice = served, let item = current, choice.itemID == item.id else { return false }
+        // Le fichier : le flux encodé qui tient dans le débit mesuré. Un flux encodé qui bloque encore :
+        // le cran en dessous, jusqu'au plus bas.
+        let measured = recentThroughput ?? MediaServer.measuredThroughput
+        let next: Int
+        if choice.direct {
+            next = MediaServer.encodedQuality(fitting: measured)
+        } else if let lower = MediaServer.lowerQuality(than: choice.bitrate) {
+            next = min(lower, MediaServer.encodedQuality(fitting: measured))
+        } else { return false }
         // The tracks VLC was playing, as the server numbers them.
         let audioName = audioTracks.first { $0.id == currentAudioTrack }?.name
         let subtitleName = subtitleTracks.first { $0.id == currentSubtitleTrack }?.name
@@ -303,7 +355,7 @@ final class PlayerModel: NSObject, ObservableObject {
         } else if let subtitleName, let match = Self.bestMatch(for: subtitleName, in: serverSubtitles) {
             choice.subtitle = match.id
         }
-        choice.bitrate = MediaServer.fallbackQuality
+        choice.bitrate = next
         served = choice
         updateServedLabel()
         VLCDiagnostics.shared.dump(reason: "\(item.url.lastPathComponent) — \(why) — passage au flux encodé")
@@ -312,7 +364,8 @@ final class PlayerModel: NSObject, ObservableObject {
         failure = nil
         recoveryAttempts = 0
         load(item, resumingAt: at > 0 ? at : pendingResume, keepPause: pausedByUser)
-        showInfoHUD("Lecture par le serveur en flux encodé")
+        let label = MediaServer.qualities.first { $0.bitrate == next }?.label ?? "flux encodé"
+        showInfoHUD("Réseau trop lent : lecture en qualité " + label.lowercased())
         return true
     }
 
@@ -609,6 +662,8 @@ final class PlayerModel: NSObject, ObservableObject {
         bufferAnchor = second
         bytesSinceSeek = 0
         lastReadBytes = nil
+        lastMeterBytes = nil
+        readSamples = []
         if served?.direct != true { bufferedUntil = nil }
     }
 
@@ -1087,7 +1142,13 @@ final class PlayerModel: NSObject, ObservableObject {
             if !pausedByUser { isBuffering = true }
         case .ended:
             isPlaying = false
-            finishCurrent()
+            // Une connexion coupée en plein film finit le flux aussi : ce n'est pas la fin du film, qui
+            // ne doit être ni marqué vu ni suivi de l'épisode d'après.
+            if hasPlayed, duration > 0, time < duration - Self.endOfFileSlack - 5 {
+                restartPlayback(reason: "flux interrompu à \(Int(time)) s")
+            } else {
+                finishCurrent()
+            }
         case .stopped:
             // libvlc tearing the input down by itself, part way through a
             // film. This used to fall through to `default` and be ignored
@@ -1191,6 +1252,12 @@ final class PlayerModel: NSObject, ObservableObject {
             reason: "\(item.url.lastPathComponent) — \(reason) — reprise "
                   + "\(recoveryAttempts + 1)/\(Self.maxRecoveryAttempts)")
 
+        // Un blocage par le serveur avec le réseau à fond : ce qu'il a donné est sa capacité. S'il ne suffit
+        // pas au flux, recharger le même ne servirait à rien : un cran plus léger tout de suite.
+        if served != nil, let have = recentThroughput {
+            MediaServer.rememberThroughput(have)
+            if let need = servedRate, have < need * 0.9, fallBackToEncoding(reason + String(format: ", %.1f Mb/s reçus", have / 1e6)) { return }
+        }
         // The file itself keeps stalling: the server's encoded stream is lighter and steadier.
         if recoveryAttempts >= Self.maxRecoveryAttempts - 1, fallBackToEncoding(reason) { return }
         guard recoveryAttempts < Self.maxRecoveryAttempts else {
