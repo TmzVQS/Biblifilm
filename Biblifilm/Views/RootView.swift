@@ -161,6 +161,8 @@ struct RootView: View {
             } label: {
                 Label("Informations", systemImage: "sidebar.right")
             }
+            // Sans film choisi, il n'y a pas de fiche à montrer.
+            .disabled(model.selectedItem == nil)
         }
     }
 }
