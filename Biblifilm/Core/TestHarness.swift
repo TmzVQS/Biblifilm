@@ -94,6 +94,7 @@ enum TestHarness {
         case "joue": await play(item, model: m)
         case "serie": await series(item, model: m)
         case "apercu": await preview(item)
+        case "fond": await background(item, model: m)
         default: log("essai inconnu")
         }
         log("fin")
@@ -113,6 +114,22 @@ enum TestHarness {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         return nil
+    }
+
+    /// Lit un film pendant 20 s en écrivant l'état chaque seconde : l'essai met l'appli en arrière-plan
+    /// puis la rouvre depuis l'extérieur, et vérifie qu'elle s'est mise en pause, position gardée.
+    @MainActor private static func background(_ item: MediaItem, model: LibraryModel) async {
+        let p = PlayerModel.shared
+        log("lecture : \(item.filename)")
+        model.play(item, fromStart: true)
+        guard await waitUntil(30, { p.isPlaying && p.time > 0.5 }) != nil else { log("ne démarre pas"); return }
+        log("PRET")
+        for _ in 0..<20 {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            let phase = UIApplication.shared.applicationState == .active ? "devant" : "derrière"
+            log("\(phase) \(state(p)) gardé=\(String(format: "%.1f", WatchStore.shared.record(for: item.url.path)?.position ?? -1))")
+        }
+        p.close()
     }
 
     /// Ouvre un film et vérifie : le son et l'image partent, saut, pause, reprise, pistes, fermeture.
