@@ -19,6 +19,15 @@ enum TestHarness {
 
     @MainActor static func installIfRequested() {
         if args.contains("-bfPetits") { AppSettings.shared.skipSmallFiles = false }
+        if args.contains("-bfRecherche") {
+            Task { @MainActor in
+                let t0 = Date()
+                let found = await MediaServer.guessAddresses(libraryPaths: [])
+                log(String(format: "recherche en %.1f s : %@", Date().timeIntervalSince(t0), found.joined(separator: ", ")))
+                log("fin")
+            }
+            return
+        }
         // Un dossier « choisi » hors de l'appli, comme par Fichiers : un film d'essai y est copié.
         if let s = value(after: "-bfDossier", count: 1) {
             let fm = FileManager.default

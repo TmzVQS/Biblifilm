@@ -269,18 +269,81 @@ enum MediaServer {
     /// Where a server probably is: Jellyfin's own discovery on the local network first, then the
     /// machine the library's network folders come from (the NAS usually runs the server too).
     static func guessAddresses(libraryPaths: [String]) async -> [String] {
-        var found = await discover()
+        // L'annonce de Jellyfin et la recherche des ordinateurs du réseau, en même temps.
+        async let announced = discover()
+        async let computers = BonjourHosts.find(types: ["_smb._tcp", "_nasbox._tcp"], seconds: 2.5)
+        var found = await announced
         // Sur iPad, l'annonce de Jellyfin sur le réseau n'arrive pas toujours : les ordinateurs qui
         // partagent des fichiers (Bonjour) et les partages déjà ajoutés sont essayés sur le port 8096.
-        var hosts = SMBLibrary.shares.map(\.host)
-        hosts += await BonjourHosts.find(types: ["_smb._tcp", "_nasbox._tcp"], seconds: 2.5)
-        for host in Array(Set(hosts)) {
-            let address = "http://\(host):8096"
-            guard !found.contains(address), let base = URL(string: address),
-                  (try? await json(base, "System/Info/Public", token: nil)) != nil else { continue }
-            found.append(address)
-        }
+        var hosts = SMBLibrary.shares.map { URL(string: "smb://\($0.host)")?.host ?? $0.host }
+        hosts += await computers
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-bfSansBonjour") { hosts = [] }
+        #endif
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-bfRecherche") { print("BFTEST annonce : \(found) ; ordinateurs : \(hosts)") }
+        #endif
+        found += await probe(Array(Set(hosts)), excluding: found)
+        // Toujours rien : chaque adresse du réseau local de l'iPad, sur le port de Jellyfin. iOS ne laisse
+        // pas une appli sans autorisation spéciale d'Apple crier à tout le réseau (l'annonce ci-dessus),
+        // mais lui laisse parler à chaque appareil.
+        if found.isEmpty { found = await probe(localSubnet(), excluding: [], timeout: 1.2) }
         return found
+    }
+
+    /// Les hôtes qui répondent comme un Jellyfin sur le port 8096, essayés plusieurs à la fois.
+    private static func probe(_ hosts: [String], excluding known: [String], timeout: TimeInterval = 3) async -> [String] {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        var found: [String] = []
+        await withTaskGroup(of: String?.self) { group in
+            var pending = hosts.makeIterator()
+            func next(_ group: inout TaskGroup<String?>) {
+                guard let host = pending.next() else { return }
+                group.addTask {
+                    let address = "http://\(host):8096"
+                    guard !known.contains(address), let url = URL(string: address + "/System/Info/Public"),
+                          let (data, response) = try? await session.data(from: url),
+                          (response as? HTTPURLResponse)?.statusCode == 200,
+                          let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          info["Id"] != nil else { return nil }
+                    return address
+                }
+            }
+            for _ in 0..<64 { next(&group) }
+            while let result = await group.next() {
+                if let result, !found.contains(result) { found.append(result) }
+                next(&group)
+            }
+        }
+        return found.sorted()
+    }
+
+    /// Les adresses voisines de celle de l'iPad en Wi-Fi (son /24), sans la sienne.
+    static func localSubnet() -> [String] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return [] }
+        defer { freeifaddrs(list) }
+        var mine: (UInt32, UInt32)?
+        for cursor in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let entry = cursor.pointee
+            guard let addr = entry.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET), let mask = entry.ifa_netmask,
+                  (entry.ifa_flags & UInt32(IFF_UP)) != 0, (entry.ifa_flags & UInt32(IFF_LOOPBACK)) == 0,
+                  String(cString: entry.ifa_name).hasPrefix("en") else { continue }
+            let ip = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+            let m = mask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { UInt32(bigEndian: $0.pointee.sin_addr.s_addr) }
+            mine = (ip, m)
+            break
+        }
+        guard let (ip, mask) = mine else { return [] }
+        // Au plus un /24 autour de l'iPad : un réseau plus grand serait trop long à parcourir.
+        let net = ip & max(mask, 0xFFFF_FF00)
+        return (1...254).map { net | UInt32($0) }.filter { $0 != ip }.map {
+            "\($0 >> 24).\(($0 >> 16) & 255).\(($0 >> 8) & 255).\($0 & 255)"
+        }
     }
 
     /// Jellyfin answers "Who is JellyfinServer?" on UDP 7359 with its address.

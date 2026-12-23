@@ -202,10 +202,16 @@ enum SMBLibrary {
         func claim() -> Bool { lock.withLock { defer { done = true }; return !done } }
     }
 
-    /// L'adresse de l'ordinateur (nom.local ou IP), trouvée en s'y connectant un instant.
-        func host(of computer: Computer) async -> String? {
+    /// L'adresse de l'ordinateur (nom.local ou IP), trouvée en s'y connectant un instant. En IPv4 quand
+    /// on le demande : un serveur (Jellyfin) n'écoute souvent qu'en IPv4, et l'adresse IPv6 de lien
+    /// local qu'iOS choisit d'abord ne le joint pas.
+        func host(of computer: Computer, ipv4: Bool = false) async -> String? {
             await withCheckedContinuation { (done: CheckedContinuation<String?, Never>) in
-                let connection = NWConnection(to: computer.endpoint, using: .tcp)
+                let parameters = NWParameters.tcp
+                if ipv4, let ip = parameters.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+                    ip.version = .v4
+                }
+                let connection = NWConnection(to: computer.endpoint, using: parameters)
                 let once = Once()
                 let finish: @Sendable (String?) -> Void = { value in
                     guard once.claim() else { return }
@@ -275,11 +281,15 @@ enum BonjourHosts {
         }
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         browsers.forEach { $0.cancel() }
+        // Chaque ordinateur (souvent annoncé une fois par interface) résolu en même temps que les autres.
         var hosts: [String] = []
-        for endpoint in endpoints {
-            guard case .service(let name, _, _, _) = endpoint else { continue }
-            let probe = SMBLibrary.Browser.Computer(name: name, endpoint: endpoint)
-            if let host = await SMBLibrary.Browser().host(of: probe), !hosts.contains(host) { hosts.append(host) }
+        await withTaskGroup(of: String?.self) { group in
+            for endpoint in endpoints {
+                guard case .service(let name, _, _, _) = endpoint else { continue }
+                let probe = SMBLibrary.Browser.Computer(name: name, endpoint: endpoint)
+                group.addTask { @MainActor in await SMBLibrary.Browser().host(of: probe, ipv4: true) }
+            }
+            for await host in group { if let host, !hosts.contains(host) { hosts.append(host) } }
         }
         return hosts
     }
