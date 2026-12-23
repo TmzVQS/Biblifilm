@@ -960,6 +960,13 @@ final class LibraryModel: ObservableObject {
 
     /// Supprime le fichier de l'iPad (et ses sous-titres posés à côté). Jamais un fichier d'un disque
     /// ou du serveur.
+    /// « Alien.srt », « Alien.fr.srt », « Alien.forced.fr.srt » vont avec « Alien.mkv » ; « Aliens.srt »
+    /// est celui d'un autre film.
+    nonisolated static func isSubtitle(_ name: String, of film: String) -> Bool {
+        name.compare(film, options: [.caseInsensitive]) == .orderedSame
+            || name.lowercased().hasPrefix(film.lowercased() + ".")
+    }
+
     func deleteFromIPad(_ item: MediaItem) {
         guard isOnIPad(item) else { return }
         if PlayerModel.shared.current?.id == item.id { PlayerModel.shared.close() }
@@ -970,7 +977,7 @@ final class LibraryModel: ObservableObject {
             try fm.removeItem(at: item.url)
             let siblings = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
             for s in siblings where ["srt", "ass", "ssa", "vtt", "sub", "idx"].contains(s.pathExtension.lowercased())
-                && s.deletingPathExtension().lastPathComponent.hasPrefix(base) {
+                && Self.isSubtitle(s.deletingPathExtension().lastPathComponent, of: base) {
                 try? fm.removeItem(at: s)
             }
             items.removeAll { $0.id == item.id }

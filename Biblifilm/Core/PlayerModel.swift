@@ -563,6 +563,8 @@ final class PlayerModel: NSObject, ObservableObject {
     /// pincer à nouveau pour la voir en entier. Le choix est gardé d'un film à l'autre.
     @Published private(set) var fillsScreen = UserDefaults.standard.bool(forKey: "fillsScreen")
     private var screenAspect: CGSize = .zero
+    /// Le recadrage demandé à VLC, pour les essais.
+    private(set) var cropDescription: String?
 
     func setFill(_ on: Bool, screen: CGSize) {
         fillsScreen = on
@@ -574,10 +576,13 @@ final class PlayerModel: NSObject, ObservableObject {
         if screen.width > 0, screen.height > 0 { screenAspect = screen }
         guard fillsScreen, screenAspect.width > 0 else {
             player.videoCropGeometry = nil
+            cropDescription = nil
             return
         }
         let w = Int(screenAspect.width.rounded()), h = Int(screenAspect.height.rounded())
-        player.videoCropGeometry = strdup("\(w):\(h)")
+        // VLC recopie la valeur aussitôt : pas besoin d'une copie à libérer.
+        "\(w):\(h)".withCString { player.videoCropGeometry = UnsafeMutablePointer(mutating: $0) }
+        cropDescription = "\(w):\(h)"
     }
 
     // MARK: - Transport

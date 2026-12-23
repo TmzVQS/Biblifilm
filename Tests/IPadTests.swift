@@ -76,3 +76,13 @@ struct ThroughputTests {
         #expect(MediaServer.measuredThroughput == nil)
     }
 }
+
+@Suite("Suppression d'un film de l'iPad")
+struct DeletionTests {
+    @Test("Seuls les sous-titres du film partent avec lui", arguments: [
+        ("Alien", true), ("alien.fr", true), ("Alien.forced.fr", true), ("Aliens", false), ("Alien 2", false), ("Alien-fr", false),
+    ])
+    func subtitles(name: String, belongs: Bool) {
+        #expect(LibraryModel.isSubtitle(name, of: "Alien") == belongs)
+    }
+}

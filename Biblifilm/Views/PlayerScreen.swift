@@ -52,8 +52,10 @@ struct PlayerScreen: View {
                     .transition(.opacity)
                 }
             }
-            .onAppear { screenChanged(geo.size) }
-            .onChange(of: geo.size) { _, size in screenChanged(size) }
+            // L'image couvre tout l'écran, barre d'état et coins compris : c'est cette taille-là que
+            // « remplir » doit viser, pas celle de la zone sûre des commandes.
+            .onAppear { screenChanged(Self.fullSize(geo)) }
+            .onChange(of: Self.fullSize(geo)) { _, size in screenChanged(size) }
         }
         .background(Color.black)
         .statusBarHidden(true)
@@ -79,6 +81,11 @@ struct PlayerScreen: View {
             idleWatcher?.cancel()
             preview.reset()
         }
+    }
+
+    private static func fullSize(_ geo: GeometryProxy) -> CGSize {
+        let i = geo.safeAreaInsets
+        return CGSize(width: geo.size.width + i.leading + i.trailing, height: geo.size.height + i.top + i.bottom)
     }
 
     private func screenChanged(_ size: CGSize) {

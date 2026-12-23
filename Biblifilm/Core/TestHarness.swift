@@ -19,6 +19,20 @@ enum TestHarness {
 
     @MainActor static func installIfRequested() {
         if args.contains("-bfPetits") { AppSettings.shared.skipSmallFiles = false }
+        // Un dossier « choisi » hors de l'appli, comme par Fichiers : un film d'essai y est copié.
+        if let s = value(after: "-bfDossier", count: 1) {
+            let fm = FileManager.default
+            let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Dossier choisi")
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            let source = ContainerPath.documents.appendingPathComponent("Films").appendingPathComponent(s[0])
+            let copy = folder.appendingPathComponent("Choisi " + s[0])
+            if !fm.fileExists(atPath: copy.path) { try? fm.copyItem(at: source, to: copy) }
+            Task { @MainActor in
+                guard let m = await waitForLibrary() else { return }
+                m.addPickedFolders([folder])
+                log("dossier ajouté : \(AppSettings.shared.libraryPaths.count) dossier(s), accès gardés=\(AppSettings.shared.folderBookmarks.count)")
+            }
+        }
         if args.contains("-bfSansServeur") { UserDefaults.standard.set(false, forKey: MediaServer.enabledKey) }
         // Le simulateur voit les fichiers du Mac : on force le passage par le serveur, comme sur l'iPad.
         if args.contains("-bfReseau") { MediaServer.streamEverything = true }
@@ -131,6 +145,8 @@ enum TestHarness {
         case "serie": await series(item, model: m)
         case "apercu": await preview(item)
         case "fond": await background(item, model: m)
+        case "rotation": await rotation(item, model: m)
+        case "supprime": await deletion(item, model: m)
         default: log("essai inconnu")
         }
         log("fin")
@@ -150,6 +166,54 @@ enum TestHarness {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         return nil
+    }
+
+    /// Pendant la lecture, l'écran passe en portrait puis en paysage : l'image doit suivre (recadrage à
+    /// la taille de l'écran quand « remplir » est mis) et la lecture continuer.
+    @MainActor private static func rotation(_ item: MediaItem, model: LibraryModel) async {
+        let p = PlayerModel.shared
+        model.play(item, fromStart: true)
+        guard await waitUntil(30, { p.isPlaying && p.time > 0.5 }) != nil else { log("ne démarre pas"); return }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        p.setFill(true, screen: .zero)
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { log("pas de scène"); return }
+        let steps: [(String, UIInterfaceOrientationMask)] = [("portrait", .portrait), ("paysage", .landscapeRight), ("libre", .all)]
+        for (name, mask) in steps {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { log("\(name) refusé : \($0.localizedDescription)") }
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            let b = scene.keyWindow?.bounds.size ?? .zero
+            log(String(format: "%@ : fenêtre %.0fx%.0f recadrage %@ ; %@", name, b.width, b.height, p.cropDescription ?? "aucun", state(p)))
+        }
+        p.setFill(false, screen: .zero)
+        log("remplir coupé : recadrage \(p.cropDescription ?? "aucun")")
+        p.close()
+    }
+
+    /// Une copie du film (avec ses sous-titres, plus celui d'un film voisin au nom proche) est supprimée
+    /// depuis l'appli : la copie et ses sous-titres partent, le voisin et le film d'origine restent.
+    @MainActor private static func deletion(_ item: MediaItem, model: LibraryModel) async {
+        let fm = FileManager.default
+        let folder = item.url.deletingLastPathComponent()
+        let copy = folder.appendingPathComponent("Copie.mkv")
+        let own = [folder.appendingPathComponent("Copie.srt"), folder.appendingPathComponent("Copie.fr.srt")]
+        let neighbour = folder.appendingPathComponent("Copies.srt")
+        try? fm.removeItem(at: copy)
+        do { try fm.copyItem(at: item.url, to: copy) } catch { log("copie impossible : \(error.localizedDescription)"); return }
+        for url in own + [neighbour] { try? Data("1\n00:00:01,000 --> 00:00:02,000\nessai\n".utf8).write(to: url) }
+        model.rescan()
+        let seen = await waitUntil(30, { !model.isScanning && model.items.contains { $0.url.lastPathComponent == "Copie.mkv" } })
+        guard seen != nil, let target = model.items.first(where: { $0.url.lastPathComponent == "Copie.mkv" }) else {
+            log("copie pas vue"); return
+        }
+        log("copie vue, sur l'iPad=\(model.isOnIPad(target) ? "oui" : "non")")
+        model.deleteFromIPad(target)
+        let gone = !fm.fileExists(atPath: copy.path)
+        let subsGone = own.allSatisfy { !fm.fileExists(atPath: $0.path) }
+        let neighbourKept = fm.fileExists(atPath: neighbour.path)
+        let originalKept = fm.fileExists(atPath: item.url.path)
+        let listed = model.items.contains { $0.id == target.id }
+        log("après suppression : copie \(gone ? "partie" : "RESTÉE"), ses sous-titres \(subsGone ? "partis" : "RESTÉS"), voisin \(neighbourKept ? "gardé" : "EFFACÉ"), original \(originalKept ? "gardé" : "EFFACÉ"), liste \(listed ? "PAS À JOUR" : "à jour")")
+        try? fm.removeItem(at: neighbour)
     }
 
     /// Temps processeur de l'appli (tous fils), en secondes.
