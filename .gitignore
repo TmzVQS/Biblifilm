@@ -1,0 +1,7 @@
+local.xcconfig
+Frameworks/MobileVLCKit.xcframework
+build/
+DerivedData/
+xcuserdata/
+.DS_Store
+*.ipa

@@ -1,0 +1,3 @@
+// Réglages communs. Ton équipe Apple va dans local.xcconfig (jamais versionné), par exemple :
+//   DEVELOPMENT_TEAM = A1B2C3D4E5
+#include? "local.xcconfig"
