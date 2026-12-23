@@ -30,24 +30,26 @@ struct RootView: View {
             SidebarView(model: model)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 215, max: 300)
         } detail: {
-            HStack(spacing: 0) {
-                LibraryGridView(model: model)
-                    .frame(maxWidth: .infinity)
-
-                if model.inspectorVisible, let item = model.selectedItem {
-                    Divider()
-                    DetailView(model: model, item: item)
-                        .frame(width: 305)
-                        .transition(.move(edge: .trailing))
+            LibraryGridView(model: model)
+                .frame(maxWidth: .infinity)
+                // La fiche : colonne à droite quand la fenêtre est assez large, feuille sinon (tiers
+                // d'écran, petite fenêtre). Elle ne rogne plus la grille ni la page de saison.
+                .inspector(isPresented: Binding(
+                    get: { model.inspectorVisible && model.selectedItem != nil },
+                    set: { shown in if !shown { model.inspectorVisible = false } })) {
+                    if let item = model.selectedItem {
+                        DetailView(model: model, item: item)
+                            .inspectorColumnWidth(min: 280, ideal: 320, max: 380)
+                            .presentationDetents([.medium, .large])
+                    }
                 }
-            }
             .navigationTitle(model.openedSeason?.seriesTitle ?? model.selection.title)
             .navigationBarTitleDisplayMode(.inline)
             .modifier(Subtitle(text: subtitle))
             .toolbar { toolbarContent }
         }
-        .animation(.easeOut(duration: 0.2), value: model.inspectorVisible)
-        .animation(.easeOut(duration: 0.2), value: model.selectedItemID != nil)
+        // En portrait, la liste des catégories glisse par-dessus au lieu de rétrécir la bibliothèque.
+        .navigationSplitViewStyle(.prominentDetail)
         .searchable(text: $model.searchText, placement: .toolbar, prompt: "Rechercher")
         .preferredColorScheme(.dark)
         .tint(Theme.accent)

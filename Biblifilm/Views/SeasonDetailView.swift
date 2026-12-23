@@ -36,16 +36,42 @@ struct SeasonDetailView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 18) {
-            ArtworkView(
-                urlString: group.posterURL,
-                seed: group.seriesTitle,
-                symbol: "tv",
-                aspect: Theme.posterAspect,
-                cornerRadius: 10)
-            .frame(width: 168)
-            .shadow(color: .black.opacity(0.45), radius: 12, y: 5)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 18) {
+                poster(width: 168)
+                info.frame(minWidth: 320, alignment: .leading)
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top, spacing: 14) {
+                    poster(width: 110)
+                    titles
+                    Spacer(minLength: 0)
+                }
+                details
+            }
+        }
+    }
 
+    private func poster(width: CGFloat) -> some View {
+        ArtworkView(
+            urlString: group.posterURL,
+            seed: group.seriesTitle,
+            symbol: "tv",
+            aspect: Theme.posterAspect,
+            cornerRadius: 10)
+        .frame(width: width)
+        .shadow(color: .black.opacity(0.45), radius: 12, y: 5)
+    }
+
+    private var info: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            titles
+            details
+        }
+    }
+
+    private var titles: some View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(group.seriesTitle)
                     .font(.system(size: 22, weight: .bold))
@@ -61,7 +87,11 @@ struct SeasonDetailView: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+            }
+    }
 
+    private var details: some View {
+            VStack(alignment: .leading, spacing: 7) {
                 if !group.genres.isEmpty { FlowTags(tags: group.genres) }
 
                 if let overview = group.overview, !overview.isEmpty {
@@ -78,6 +108,8 @@ struct SeasonDetailView: View {
                         model.play(.season(group))
                     } label: {
                         Label(seasonButtonTitle, systemImage: "play.fill")
+                            .lineLimit(1)
+                            .fixedSize()
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Theme.accent)
@@ -105,8 +137,6 @@ struct SeasonDetailView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 0)
-        }
     }
 
     private var episodeList: some View {

@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import UIKit
+import SwiftUI
 
 /// Essais automatiques, dans la version de développement seulement. Lancés par des arguments :
 ///   -bfServeur <adresse> <utilisateur> <mot de passe>   connexion à un Jellyfin d'essai
@@ -19,6 +20,10 @@ enum TestHarness {
 
     @MainActor static func installIfRequested() {
         if args.contains("-bfPetits") { AppSettings.shared.skipSmallFiles = false }
+        if args.contains("-bfCaptures") {
+            Task { @MainActor in await captures() }
+            return
+        }
         if args.contains("-bfRecherche") {
             Task { @MainActor in
                 let t0 = Date()
@@ -240,6 +245,62 @@ enum TestHarness {
         let listed = model.items.contains { $0.id == target.id }
         log("après suppression : copie \(gone ? "partie" : "RESTÉE"), ses sous-titres \(subsGone ? "partis" : "RESTÉS"), voisin \(neighbourKept ? "gardé" : "EFFACÉ"), original \(originalKept ? "gardé" : "EFFACÉ"), liste \(listed ? "PAS À JOUR" : "à jour")")
         try? fm.removeItem(at: neighbour)
+    }
+
+    /// Les tailles de fenêtre d'iPadOS : plein écran dans les deux sens, Split View (moitié, deux tiers,
+    /// tiers) et une petite fenêtre de Stage Manager. Chaque écran y est photographié, dans une fenêtre
+    /// à part de cette taille, avec la classe de taille qu'iPadOS lui donnerait.
+    static let captureSizes: [(String, CGSize)] = [
+        ("portrait", CGSize(width: 820, height: 1180)), ("paysage", CGSize(width: 1180, height: 820)),
+        ("moitie", CGSize(width: 590, height: 820)), ("deux-tiers", CGSize(width: 780, height: 820)),
+        ("tiers", CGSize(width: 375, height: 820)), ("portrait-tiers", CGSize(width: 320, height: 1180)),
+        ("fenetre", CGSize(width: 700, height: 520)),
+    ]
+
+    @MainActor private static func captures() async {
+        guard let m = await waitForLibrary(), let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
+            log("pas de bibliothèque"); log("fin"); return
+        }
+        let folder = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("captures")
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let only = value(after: "-bfEcrans", count: 1)?.first.map { Set($0.split(separator: ",").map(String.init)) }
+        let season = LibraryEntry.build(from: m.items).compactMap { entry -> SeasonGroup? in
+            if case .season(let g) = entry { return g } else { return nil }
+        }.first
+        let film = m.items.first { $0.parsed.kind != .episode }
+        let screens: [(String, @MainActor () -> Void)] = [
+            ("grille", { m.closeSeason(); m.clearSelection(); m.showingSettings = false }),
+            ("fiche", { m.closeSeason(); m.select(film?.id); m.showingSettings = false }),
+            ("saison", { if let season { m.open(season) }; m.showingSettings = false }),
+            ("saison-episode", { if let season { m.open(season); m.select(season.episodes.first?.id) }; m.showingSettings = false }),
+            ("reglages", { m.closeSeason(); m.clearSelection(); m.showingSettings = true }),
+        ]
+        for (screen, prepare) in screens where only == nil || only!.contains(screen) {
+            for (name, size) in captureSizes {
+                prepare()
+                let window = UIWindow(windowScene: scene)
+                window.frame = CGRect(origin: .zero, size: size)
+                let host = UIHostingController(rootView: RootView(model: m))
+                host.traitOverrides.horizontalSizeClass = size.width < 500 ? UIUserInterfaceSizeClass.compact : .regular
+                host.traitOverrides.verticalSizeClass = size.height < 500 ? UIUserInterfaceSizeClass.compact : .regular
+                window.rootViewController = host
+                window.isHidden = false
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                    window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                let file = folder.appendingPathComponent("\(screen)-\(name).png")
+                try? image.pngData()?.write(to: file)
+                window.isHidden = true
+                window.rootViewController = nil
+                m.showingSettings = false
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+            log("captures \(screen) faites")
+        }
+        log("dossier \(folder.path)")
+        log("fin")
     }
 
     /// Temps processeur de l'appli (tous fils), en secondes.

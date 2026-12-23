@@ -448,7 +448,9 @@ final class LibraryModel: ObservableObject {
 
     func open(_ group: SeasonGroup) {
         openedSeasonID = group.id
-        select(group.episodes.first?.id)
+        // Sur iPad la page de saison a la place pour elle : la fiche d'un épisode ne s'ouvre que quand
+        // on en touche un.
+        selectedItemID = nil
     }
 
     /// Selecting anything reopens the info panel; deselecting closes it.

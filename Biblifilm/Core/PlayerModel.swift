@@ -254,6 +254,12 @@ final class PlayerModel: NSObject, ObservableObject {
                 do { stream = try await MediaServer.stream(for: item.url) } catch { problem = error.localizedDescription }
             }
             var bitrate = MediaServer.quality
+            // La qualité choisie est un plafond : un fichier qui pèse déjà moins (un DVDRip à 1,3 Mb/s
+            // pour « Moyenne 8 Mb/s ») se lit tel quel. Le réencoder demanderait plus au Wi-Fi, et au Mac.
+            if let stream, bitrate != MediaServer.directQuality, let rate = Self.fileRate(stream),
+               rate <= Double(bitrate) * 0.9 {
+                bitrate = MediaServer.directQuality
+            }
             if let stream, bitrate == MediaServer.directQuality, !(await MediaServer.canReadDirectly(stream)) {
                 bitrate = MediaServer.fallbackQuality
             }

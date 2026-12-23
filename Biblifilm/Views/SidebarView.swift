@@ -74,7 +74,7 @@ struct SidebarView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "network").frame(width: 18)
-                        Text("Se connecter à un NAS ou un PC…")
+                        Text("NAS ou ordinateur…")
                             .lineLimit(1)
                         Spacer()
                     }

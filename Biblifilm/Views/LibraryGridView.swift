@@ -83,21 +83,48 @@ struct LibraryGridView: View {
         let unmatched = model.counts[.unmatched] ?? 0
         if !settings.hasTMDBKey, unmatched > 0, !bannerDismissed,
            model.hasLibrary, model.openedSeason == nil {
-            HStack(spacing: 11) {
-                Image(systemName: "key.horizontal.fill")
-                    .foregroundStyle(Theme.accent)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(unmatched) fichiers non identifiés")
-                        .font(.system(size: 12.5, weight: .semibold))
-                    Text("Sans clé TMDB, les films ne peuvent pas être identifiés — seules les séries le sont.")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+            // Côte à côte s'il y a la place ; dans une fenêtre étroite, le bouton passe sous le texte.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 11) {
+                    bannerText(unmatched).frame(minWidth: 260, idealWidth: 260, maxWidth: .infinity, alignment: .leading)
+                    Spacer(minLength: 8)
+                    bannerButtons
                 }
-                Spacer(minLength: 8)
+                VStack(alignment: .leading, spacing: 8) {
+                    bannerText(unmatched)
+                    HStack { Spacer(); bannerButtons }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 9)
+            .background(.ultraThinMaterial)
+            .overlay(alignment: .bottom) { Divider().opacity(0.6) }
+        }
+    }
+
+    private func bannerText(_ unmatched: Int) -> some View {
+        HStack(alignment: .top, spacing: 11) {
+            Image(systemName: "key.horizontal.fill")
+                .foregroundStyle(Theme.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(unmatched) fichiers non identifiés")
+                    .font(.system(size: 12.5, weight: .semibold))
+                Text("Sans clé TMDB, les films ne peuvent pas être identifiés — seules les séries le sont.")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var bannerButtons: some View {
+            HStack(spacing: 11) {
                 Button {
                     model.showingSettings = true
                 } label: {
                     Text("Ajouter une clé…")
+                        .lineLimit(1)
+                        .fixedSize()
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Theme.accent)
@@ -111,11 +138,6 @@ struct LibraryGridView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 9)
-            .background(.ultraThinMaterial)
-            .overlay(alignment: .bottom) { Divider().opacity(0.6) }
-        }
     }
 
     private var grid: some View {

@@ -78,6 +78,25 @@ struct DetailView: View {
         .frame(maxWidth: .infinity)
     }
 
+    @ViewBuilder private var secondaryActions: some View {
+        if model.isOnIPad(item) {
+            Button(role: .destructive) {
+                model.deleting = item
+            } label: {
+                Label("Supprimer", systemImage: "trash")
+                    .lineLimit(1).fixedSize()
+                    .frame(maxWidth: .infinity)
+            }
+        }
+        Button {
+            isCorrecting = true
+        } label: {
+            Label("Corriger", systemImage: "wand.and.stars")
+                .lineLimit(1).fixedSize()
+                .frame(maxWidth: .infinity)
+        }
+    }
+
     private var playButton: some View {
         VStack(spacing: 8) {
             Button {
@@ -112,21 +131,9 @@ struct DetailView: View {
             }
             .buttonStyle(.bordered)
 
-            HStack(spacing: 8) {
-                if model.isOnIPad(item) {
-                    Button(role: .destructive) {
-                        model.deleting = item
-                    } label: {
-                        Label("Supprimer", systemImage: "trash")
-                            .frame(maxWidth: .infinity)
-                    }
-                }
-                Button {
-                    isCorrecting = true
-                } label: {
-                    Label("Corriger", systemImage: "wand.and.stars")
-                        .frame(maxWidth: .infinity)
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { secondaryActions }
+                VStack(spacing: 8) { secondaryActions }
             }
             .buttonStyle(.bordered)
             .controlSize(.regular)
