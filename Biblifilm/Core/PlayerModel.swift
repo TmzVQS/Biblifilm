@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import Combine
 import Foundation
@@ -161,7 +162,65 @@ final class PlayerModel: NSObject, ObservableObject {
     private override init() {
         super.init()
         player.delegate = self
-        volume = Int(player.audio?.volume ?? 100)
+        // Le volume reste à 100 : le son se règle avec les boutons de l'iPad. Ne pas le relire dans VLC
+        // ici : sans sortie audio ouverte, il répond -100, qui redonné à chaque film coupait tout le son.
+        watchAudioSession()
+    }
+
+    // MARK: - Session audio de l'iPad
+
+    /// Un appel, une alarme ou Siri coupe le son : le film se met en pause au lieu de défiler muet.
+    /// Des écouteurs retirés : pause aussi, plutôt que le son d'un coup sur le haut-parleur.
+    private func watchAudioSession() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            let options = AVAudioSession.InterruptionOptions(
+                rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+            MainActor.assumeIsolated {
+                if type == .began { self?.audioInterrupted() }
+                else { self?.audioInterruptionEnded(shouldResume: options.contains(.shouldResume)) }
+            }
+        }
+        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+            MainActor.assumeIsolated {
+                guard let self, self.wantsToPlay else { return }
+                self.togglePlay()
+            }
+        }
+        center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                AppDelegate.activateAudio()
+                self?.audioInterrupted()
+            }
+        }
+    }
+
+    /// Le film était en route quand le son a été coupé : il peut repartir seul si l'iPad le permet.
+    private var resumesAfterInterruption = false
+
+    private func audioInterrupted() {
+        guard current != nil, failure == nil else { return }
+        if wantsToPlay {
+            togglePlay()
+            resumesAfterInterruption = true
+        }
+        // VLC ne rouvre pas toujours sa sortie audio après une coupure (iPadOS n'annonce pas toujours
+        // la fin) : le film continuerait sans son. La reprise recharge donc le film au même endroit.
+        rebuildOnResume = true
+    }
+
+    private func audioInterruptionEnded(shouldResume: Bool) {
+        let resumes = resumesAfterInterruption && shouldResume
+        resumesAfterInterruption = false
+        // Avec la permission de reprendre, VLC rouvre lui-même le son : rien à recharger.
+        if shouldResume { rebuildOnResume = false }
+        guard current != nil, pausedByUser, resumes,
+              UIApplication.shared.applicationState == .active else { return }
+        togglePlay()
     }
 
     /// `isPlaying` used to be driven only by state notifications (unreliable)
@@ -339,7 +398,7 @@ final class PlayerModel: NSObject, ObservableObject {
 
     /// The file itself will not play, or keeps stalling: have the server encode it instead, at the
     /// same spot, with the tracks in use. Returns false when that is already what is playing.
-    private func fallBackToEncoding(_ why: String) -> Bool {
+    private func fallBackToEncoding(_ why: String, notice: String = "Réseau trop lent") -> Bool {
         guard var choice = served, let item = current, choice.itemID == item.id else { return false }
         // Le fichier : le flux encodé qui tient dans le débit mesuré. Un flux encodé qui bloque encore :
         // le cran en dessous, jusqu'au plus bas.
@@ -371,7 +430,7 @@ final class PlayerModel: NSObject, ObservableObject {
         recoveryAttempts = 0
         load(item, resumingAt: at > 0 ? at : pendingResume, keepPause: pausedByUser)
         let label = MediaServer.qualities.first { $0.bitrate == next }?.label ?? "flux encodé"
-        showInfoHUD("Réseau trop lent : lecture en qualité " + label.lowercased())
+        showInfoHUD(notice + " : lecture en qualité " + label.lowercased())
         return true
     }
 
@@ -415,6 +474,7 @@ final class PlayerModel: NSObject, ObservableObject {
         subtitleTracks = []
         currentAudioTrack = -1
         currentSubtitleTrack = -1
+        silenceSaid = nil
         pendingAudio = Self.savedAudio(for: item).map { .named($0) } ?? stickyAudio
         if pendingAudio == .automatic, let preferred = Self.preferredAudioLabel {
             // Nothing chosen yet for this film or series: the language of the settings, rather than
@@ -539,7 +599,17 @@ final class PlayerModel: NSObject, ObservableObject {
         old.drawable = nil
         player = VLCMediaPlayer()
         player.delegate = self
+        Self.retire(old)
     }
+
+    /// Détruire un lecteur attend la fin de ses fils, et VLC peut y rester bloqué quand iPadOS lui a
+    /// coupé le son (appel, Siri). Sur le fil principal, toute l'appli se figeait. L'ancien lecteur est
+    /// donc gardé le temps que VLC l'arrête, puis lâché à l'écart.
+    private static func retire(_ old: VLCMediaPlayer) {
+        let held = Unmanaged.passRetained(old)
+        retirement.asyncAfter(deadline: .now() + 3) { held.release() }
+    }
+    private static let retirement = DispatchQueue(label: "biblifilm.lecteurs", qos: .utility, attributes: .concurrent)
 
     /// The view VLC renders into, handed over by the SwiftUI layer.
     weak var drawable: UIView? {
@@ -602,6 +672,7 @@ final class PlayerModel: NSObject, ObservableObject {
     }
 
     func togglePlay() {
+        resumesAfterInterruption = false
         // Decided by what the viewer sees and wants, not only by VLC's state: a film loading after
         // a jump is not "playing" for VLC, yet it is what the viewer means to pause.
         if wantsToPlay {
@@ -863,10 +934,16 @@ final class PlayerModel: NSObject, ObservableObject {
         guard !(isPlaying && Date().timeIntervalSince(seen) > Self.trackSettleTime)
         else { return }
 
+        let silent = silentAudioTracks
+        let audible = audioTracks.filter { !silent.contains($0.id) }
         if case .named(let name) = pendingAudio,
-           let match = Self.bestMatch(for: name, in: audioTracks),
+           let match = Self.bestMatch(for: name, in: audible),
            match.id != currentAudioTrack {
             apply(audio: match.id)
+        } else if silent.contains(currentAudioTrack)
+                    || (currentAudioTrack < 0 && !silent.isEmpty && isPlaying && time > 0.5) {
+            // Faute de décodeur, VLC garde la piste sans rien jouer, ou la lâche (-1).
+            leaveSilentTrack(audible: audible)
         }
 
         switch pendingSubtitle {
@@ -881,6 +958,37 @@ final class PlayerModel: NSObject, ObservableObject {
             break
         }
     }
+
+    /// Les pistes que ce moteur ne sait pas décoder : MobileVLCKit est livré sans Dolby TrueHD (ni MLP).
+    /// VLC les liste et les « joue » sans rien signaler, et le film est muet.
+    private var silentAudioTracks: Set<Int> {
+        guard let all = player.media?.tracksInformation as? [[String: Any]] else { return [] }
+        return Set(all.compactMap { track in
+            guard track[VLCMediaTracksInformationType] as? String == VLCMediaTracksInformationTypeAudio,
+                  let id = (track[VLCMediaTracksInformationId] as? NSNumber)?.intValue,
+                  let codec = (track[VLCMediaTracksInformationCodec] as? NSNumber)?.uint32Value,
+                  Self.undecodable.contains(codec) else { return nil }
+            return id
+        })
+    }
+    private static let undecodable: Set<UInt32> = Set(["trhd", "mlp "].map { name in
+        name.utf8.enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * UInt32($1.offset)) }
+    })
+    /// Le film dont l'absence de son lisible a déjà été dite.
+    private var silenceSaid: MediaItem.ID?
+
+    /// La piste en cours est muette : la même langue dans un autre format, sinon le son réencodé par le
+    /// serveur, sinon une autre langue, et si le film n'a rien de lisible, on le dit.
+    private func leaveSilentTrack(audible: [MediaTrack]) {
+        let silent = audioTracks.first { $0.id == currentAudioTrack } ?? audioTracks.first
+        if let label = silent?.name, let same = Self.bestMatch(for: label, in: audible) { apply(audio: same.id); return }
+        if fallBackToEncoding("piste Dolby TrueHD", notice: "Son Dolby TrueHD converti") { return }
+        if let other = audible.first { apply(audio: other.id); return }
+        guard silenceSaid != current?.id else { return }
+        silenceSaid = current?.id
+        showInfoHUD(Self.silentNotice, seconds: 6)
+    }
+    private static let silentNotice = "Son Dolby TrueHD : illisible sur l'iPad"
 
     private func apply(audio id: Int) {
         player.currentAudioTrackIndex = Int32(id)
@@ -906,11 +1014,14 @@ final class PlayerModel: NSObject, ObservableObject {
             showInfoHUD("Audio · " + (name.map(Self.displayName) ?? "Piste \(id)"))
             return
         }
+        let isSilent = silentAudioTracks.contains(id)
+        if isSilent, served == nil { showInfoHUD(Self.silentNotice, seconds: 4); return }
         apply(audio: id)
         let name = audioTracks.first { $0.id == id }?.name
         stickyAudio = name.map { .named($0) } ?? .automatic
         pendingAudio = .automatic
         if let name, let current { Self.saveAudio(name, for: current) }
+        if isSilent, fallBackToEncoding("piste Dolby TrueHD choisie", notice: "Son Dolby TrueHD converti") { return }
         showInfoHUD("Audio · " + (name.map(Self.displayName) ?? "Piste \(id)"))
     }
 
@@ -1063,11 +1174,11 @@ final class PlayerModel: NSObject, ObservableObject {
         return head
     }
 
-    private func showInfoHUD(_ text: String) {
+    private func showInfoHUD(_ text: String, seconds: Double = 1.6) {
         infoHUD = text
         infoTask?.cancel()
         infoTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 1_600_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled else { return }
             self?.infoHUD = nil
         }
@@ -1322,7 +1433,6 @@ final class PlayerModel: NSObject, ObservableObject {
         persistProgress(force: true)
 
         load(item, resumingAt: resumeAt)
-        showInfoHUD("Écran reconfiguré — image rétablie")
     }
 
     /// Sit out a drive that has gone away, and pick the film back up the

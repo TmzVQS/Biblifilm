@@ -136,7 +136,7 @@ final class WatchStore: ObservableObject {
     #if DEBUG
     /// Essais : oublie les fiches des fichiers dont le nom contient ce texte.
     func forgetFiles(named text: String) {
-        records = records.filter { !(($0.key as NSString).lastPathComponent.contains(text)) }
+        records = records.filter { !(($0.key as NSString).lastPathComponent.hasPrefix(text)) }
         scheduleSave()
     }
     #endif

@@ -1,4 +1,5 @@
 #if DEBUG
+import AVFoundation
 import Foundation
 import UIKit
 import SwiftUI
@@ -78,7 +79,7 @@ enum TestHarness {
                 try? FileManager.default.removeItem(at: films)
             }
             try? FileManager.default.removeItem(at: URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Dossier choisi"))
-            for name in ["Le Grand Essai", "Essai 4K HDR", "Serie Essai", "Copie"] { WatchStore.shared.forgetFiles(named: name) }
+            for name in ["Le Grand Essai", "Essai 4K HDR", "Serie Essai", "Copie.mkv"] { WatchStore.shared.forgetFiles(named: name) }
             for key in ["serverThroughput", "serverThroughputDate"] { UserDefaults.standard.removeObject(forKey: key) }
             WatchStore.shared.saveNow()
             log("essais retirés")
@@ -175,6 +176,8 @@ enum TestHarness {
         case "joue": await play(item, model: m)
         case "serie": await series(item, model: m)
         case "apercu": await preview(item)
+        case "enchaine": await reopening(item, model: m)
+        case "coupure": await interruption(item, model: m)
         case "fond": await background(item, model: m)
         case "rotation": await rotation(item, model: m)
         case "supprime": await deletion(item, model: m)
@@ -184,10 +187,20 @@ enum TestHarness {
     }
 
     @MainActor private static func state(_ p: PlayerModel) -> String {
-        String(format: "t=%.1f dur=%.1f lecture=%@ attente=%@ audio=%d/%d st=%d/%d %@%@", p.time, p.duration,
+        String(format: "t=%.1f dur=%.1f lecture=%@ attente=%@ audio=%d/%d st=%d/%d son[%@] %@%@", p.time, p.duration,
                p.isPlaying ? "oui" : "non", p.isBuffering ? "oui" : "non",
-               p.currentAudioTrack, p.audioTracks.count, p.currentSubtitleTrack, p.subtitleTracks.count,
-               p.servedLabel ?? "", p.failure.map { " ÉCHEC " + $0 } ?? "")
+               p.currentAudioTrack, p.audioTracks.count, p.currentSubtitleTrack, p.subtitleTracks.count, sound(p),
+               (p.servedLabel ?? "") + (p.infoHUD.map { " « \($0) »" } ?? ""), p.failure.map { " ÉCHEC " + $0 } ?? "")
+    }
+
+    /// Le son tel que VLC le joue vraiment : volume voulu, volume du moteur, tampons joués et perdus,
+    /// session audio de l'iPad. Une piste choisie ne prouve pas qu'on entende quelque chose.
+    @MainActor private static func sound(_ p: PlayerModel) -> String {
+        let session = AVAudioSession.sharedInstance()
+        let stats = p.player.media?.statistics
+        return "voulu=\(p.volume) moteur=\(p.player.audio.map { Int($0.volume) } ?? -99) muet=\(p.player.audio?.isMuted == true ? "OUI" : "non")"
+            + " joués=\(stats?.playedAudioBuffers ?? -1) perdus=\(stats?.lostAudioBuffers ?? -1)"
+            + " \(session.category.rawValue) sortie=\(session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: "+")) iPad=\(Int(session.outputVolume * 100))%"
     }
 
     @MainActor private static func waitUntil(_ seconds: Double, _ condition: () -> Bool) async -> Double? {
@@ -394,6 +407,53 @@ enum TestHarness {
         log(closed != nil ? "fin du film : fermé, vu=\(WatchStore.shared.isWatched(item) ? "oui" : "NON")"
                           : "fin du film RATÉE : \(state(p))")
         if p.current != nil { p.close() }
+    }
+
+    /// Ouvre, met en pause et rouvre plusieurs fois, avec et sans fermer : l'appli ne doit jamais se figer
+    /// en jetant l'ancien lecteur, et chaque film doit avoir le son.
+    @MainActor private static func reopening(_ item: MediaItem, model: LibraryModel) async {
+        let p = PlayerModel.shared
+        for round in 1...10 {
+            model.play(item, fromStart: true)
+            guard await waitUntil(15, { p.isPlaying && p.time > 1 }) != nil else { log("tour \(round) ne démarre pas : \(state(p))"); p.close(); return }
+            log("tour \(round) : \(sound(p))")
+            if round % 3 != 0 { p.togglePlay() }
+            try? await Task.sleep(nanoseconds: round % 2 == 0 ? 100_000_000 : 1_200_000_000)
+            if round % 4 == 0 { p.close() }
+        }
+        p.close()
+    }
+
+    /// Le son coupé par l'iPad (appel, alarme, Siri), avec ou sans permission de reprendre, puis des
+    /// écouteurs retirés. Après chaque reprise, le son doit être là et le film au même endroit.
+    @MainActor private static func interruption(_ item: MediaItem, model: LibraryModel) async {
+        let p = PlayerModel.shared
+        model.play(item, fromStart: true)
+        guard await waitUntil(30, { p.isPlaying && p.time > 3.5 }) != nil else { log("ne démarre pas : \(state(p))"); p.close(); return }
+        func post(_ name: Notification.Name, _ info: [AnyHashable: Any]) {
+            NotificationCenter.default.post(name: name, object: AVAudioSession.sharedInstance(), userInfo: info)
+        }
+        let type = AVAudioSessionInterruptionTypeKey, option = AVAudioSessionInterruptionOptionKey
+        for allowed in [true, false] {
+            let before = p.time
+            post(AVAudioSession.interruptionNotification, [type: AVAudioSession.InterruptionType.began.rawValue])
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            log("coupure : \(p.pausedByUser ? "en pause" : "PAS EN PAUSE")")
+            post(AVAudioSession.interruptionNotification, [type: AVAudioSession.InterruptionType.ended.rawValue,
+                 option: allowed ? AVAudioSession.InterruptionOptions.shouldResume.rawValue : 0])
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if !allowed {
+                log("sans permission : \(p.pausedByUser ? "reste en pause" : "REPART SEUL")")
+                p.togglePlay()
+            }
+            let back = await waitUntil(15, { p.isPlaying && p.seekTarget == nil && p.time > before + 0.5 })
+            log("\(back == nil ? "reprise RATÉE" : "reprise") depuis \(Int(before)) s : \(state(p))")
+        }
+        post(AVAudioSession.routeChangeNotification,
+             [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        log("écouteurs retirés : \(p.pausedByUser ? "en pause" : "PAS EN PAUSE")")
+        p.close()
     }
 
     /// Une série : l'épisode suivant démarre seul à la fin du précédent.

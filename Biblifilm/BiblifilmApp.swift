@@ -37,13 +37,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         MediaServer.warmUp()
         // Avant le premier lecteur : libvlc ne donne son journal qu'à qui écoute déjà.
         VLCDiagnostics.install()
-        // Le son des films passe même quand l'iPad est en mode silencieux.
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        Self.activateAudio()
         #if DEBUG
         TestHarness.installIfRequested()
         #endif
         return true
+    }
+
+    /// Le son des films passe même quand l'iPad est en mode silencieux.
+    static func activateAudio() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
     }
 
     func applicationWillTerminate(_ application: UIApplication) {
