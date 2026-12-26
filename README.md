@@ -21,7 +21,7 @@ Biblifilm existe aussi pour Windows et pour Linux : des applications natives en 
 
 ## iPad
 
-Biblifilm existe aussi pour **iPad** (iPadOS 17+) : films sur l'iPad ou par le Wi-Fi depuis Jellyfin ou un NAS. Le fichier `.ipa` (non signé, à signer avec votre propre compte Apple, par exemple avec [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner)) et les captures sont sur la branche [`ipadOS`](https://github.com/TmzVQS/Biblifilm/tree/ipadOS).
+Biblifilm existe aussi pour **iPad** (iPadOS 17+) : films sur l'iPad ou par le Wi-Fi depuis Jellyfin ou un NAS. Le fichier [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa) (non signé, à signer avec votre propre compte Apple, par exemple avec [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner)) est dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) ; le code et les captures sont sur la branche [`ipadOS`](https://github.com/TmzVQS/Biblifilm/tree/ipadOS).
 
 ## Build
 

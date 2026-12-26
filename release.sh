@@ -39,6 +39,11 @@ git rev-parse -q --verify "refs/tags/$TAG" >/dev/null && { echo "✗ Le tag $TAG
 if [ -n "$(git status --porcelain)" ]; then
     echo "✗ Des modifications ne sont pas committées :"; git status --short; exit 1
 fi
+# Le .ipa (iPhone/iPad) suit de version en version : celui de la dernière release est repris tel quel.
+# Pour en publier un nouveau : gh release upload <dernier tag> <fichier>.ipa --clobber
+IPA_DIR="$(mktemp -d)"
+gh release download -R TmzVQS/Biblifilm -p '*.ipa' -D "$IPA_DIR" || { echo "Pas de .ipa dans la dernière release : publication annulée." >&2; exit 1; }
+
 PREVIOUS="$(git describe --tags --abbrev=0 2>/dev/null || true)"
 
 echo "▸ Version $VERSION dans build.sh…"
@@ -78,7 +83,7 @@ fi
 
 echo "▸ Commit et tag ${TAG}…"
 git add build.sh
-git commit -q -m "Version $VERSION" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git commit -q -m "Version $VERSION"
 git tag "$TAG"
 BAD="$(git log --format='%ae %ce' origin/main..HEAD | tr ' ' '\n' | grep -v '^309474935+TmzVQS@users.noreply.github.com$' || true)"
 [ -z "$BAD" ] || { echo "✗ Un commit utilise une autre adresse que noreply : $BAD"; exit 1; }
@@ -115,5 +120,5 @@ DOC
 } > "$WORK/notes.md"
 
 echo "▸ Release GitHub…"
-gh release create "$TAG" -R "$REPO" --title "$NAME $VERSION" --notes-file "$WORK/notes.md" --latest "$ZIP"
+gh release create "$TAG" -R "$REPO" --title "$NAME $VERSION" --notes-file "$WORK/notes.md" --latest "$ZIP" "$IPA_DIR"/*.ipa
 echo "✓ $NAME $VERSION publié"
