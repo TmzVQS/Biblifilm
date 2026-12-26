@@ -531,6 +531,15 @@ enum MediaServer {
         return (200..<300).contains(status)
     }
 
+    /// Le serveur répond-il en ce moment ? Distingue une coupure (Wi-Fi, serveur arrêté) d'un réseau lent.
+    static func isReachable() async -> Bool {
+        guard let base = baseURL(from: address) else { return false }
+        var request = URLRequest(url: base.appendingPathComponent("System/Info/Public"), timeoutInterval: 4)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
+    }
+
     /// Lets the server stop encoding a film that is no longer watched.
     static func stop(session: String) {
         guard let base = baseURL(from: address), let token else { return }

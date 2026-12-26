@@ -576,10 +576,12 @@ final class PlayerModel: NSObject, ObservableObject {
             guard !Task.isCancelled, let self, !self.hasPlayed,
                   !self.pausedByUser,
                   self.current?.id == item.id else { return }
-            if self.fallBackToEncoding("le fichier ne démarre pas") { return }
-            self.isBuffering = false
-            self.isPlaying = false
-            self.failure = "Ce fichier n'a pas pu être lu."
+            self.unlessServerGone(item, resumingAt: self.pendingResume, reason: "le fichier ne démarre pas") {
+                if self.fallBackToEncoding("le fichier ne démarre pas") { return }
+                self.isBuffering = false
+                self.isPlaying = false
+                self.failure = "Ce fichier n'a pas pu être lu."
+            }
         }
     }
 
@@ -1227,6 +1229,8 @@ final class PlayerModel: NSObject, ObservableObject {
         let live = player.isPlaying
         if live != isPlaying { isPlaying = live }
         if live && isBuffering && seekTarget == nil { isBuffering = false }
+        // Le film avance malgré tout : ne pas laisser l'erreur par-dessus l'image.
+        if live && failure != nil && awaitingVolume == nil { failure = nil }
         if duration > 0 && time > 3 {
             hasPlayed = true
             openWatchdog?.cancel()
@@ -1291,8 +1295,10 @@ final class PlayerModel: NSObject, ObservableObject {
             // play, and saying so is more use than trying again.
             if current != nil, hasPlayed {
                 restartPlayback(reason: "erreur VLC en cours de lecture")
-            } else if !fallBackToEncoding("erreur à l'ouverture du fichier") {
-                failure = "Lecture impossible."
+            } else if let item = current, awaitingVolume == nil {
+                unlessServerGone(item, resumingAt: pendingResume, reason: "erreur à l'ouverture du fichier") {
+                    if !self.fallBackToEncoding("erreur à l'ouverture du fichier") { self.failure = "Lecture impossible." }
+                }
             }
         default:
             break
@@ -1365,6 +1371,12 @@ final class PlayerModel: NSObject, ObservableObject {
             return
         }
 
+        unlessServerGone(item, resumingAt: max(0, (seekTarget ?? time) - 3), reason: reason) {
+            self.reloadAfterStall(item, reason: reason)
+        }
+    }
+
+    private func reloadAfterStall(_ item: MediaItem, reason: String) {
         // A film that has run cleanly for a minute and then trips again gets
         // a fresh budget; three failures in quick succession is a file we
         // cannot read, not a hiccup.
@@ -1376,7 +1388,8 @@ final class PlayerModel: NSObject, ObservableObject {
 
         // Un blocage par le serveur avec le réseau à fond : ce qu'il a donné est sa capacité. S'il ne suffit
         // pas au flux, recharger le même ne servirait à rien : un cran plus léger tout de suite.
-        if served != nil, let have = recentThroughput {
+        // (Presque rien reçu, c'est une coupure, pas une capacité : ne pas la retenir pour les films suivants.)
+        if served != nil, let have = recentThroughput, have > 300_000 {
             MediaServer.rememberThroughput(have)
             if let need = servedRate, have < need * 0.9, fallBackToEncoding(reason + String(format: ", %.1f Mb/s reçus", have / 1e6)) { return }
         }
@@ -1434,6 +1447,44 @@ final class PlayerModel: NSObject, ObservableObject {
 
         load(item, resumingAt: resumeAt)
     }
+
+    /// Un film du serveur qui s'arrête : si le serveur ne répond plus (Wi-Fi coupé, Mac redémarré), ni le
+    /// fichier ni la qualité n'y sont pour rien. On l'attend, et le film reprend au même endroit, tel quel.
+    private func unlessServerGone(_ item: MediaItem, resumingAt resume: Double?, reason: String,
+                                  otherwise: @escaping @MainActor () -> Void) {
+        guard served != nil else { otherwise(); return }
+        guard awaitingVolume == nil else { return }
+        awaitingVolume = Task { [weak self] in
+            var up = await MediaServer.isReachable()
+            guard !Task.isCancelled, let self, self.current?.id == item.id else { return }
+            if up { self.awaitingVolume = nil; otherwise(); return }
+
+            VLCDiagnostics.shared.dump(reason: "\(item.url.lastPathComponent) — \(reason) — serveur injoignable, attente")
+            self.persistProgress(force: true)
+            self.openWatchdog?.cancel()
+            self.lastDeliberateStop = .now
+            self.player.stop()
+            self.isPlaying = false
+            self.isBuffering = true
+            let deadline = Date().addingTimeInterval(Self.serverWaitTimeout)
+            while !up, Date() < deadline {
+                self.showInfoHUD("Serveur injoignable — reprise dès son retour…", seconds: 8)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                up = await MediaServer.isReachable()
+                guard !Task.isCancelled, self.current?.id == item.id else { return }
+            }
+            self.awaitingVolume = nil
+            guard up else {
+                self.isBuffering = false
+                self.failure = "Le serveur ne répond plus. Vérifie le Wi-Fi et que le serveur est allumé."
+                return
+            }
+            self.recoveryAttempts = 0
+            self.load(item, resumingAt: self.seekTarget ?? resume, keepPause: self.pausedByUser)
+            self.showInfoHUD("Reprise de la lecture…")
+        }
+    }
+    private static let serverWaitTimeout: TimeInterval = 300
 
     /// Sit out a drive that has gone away, and pick the film back up the
     /// moment it returns -- at the second it left, not at the start.

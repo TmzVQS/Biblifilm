@@ -176,6 +176,7 @@ enum TestHarness {
         case "joue": await play(item, model: m)
         case "serie": await series(item, model: m)
         case "apercu": await preview(item)
+        case "pauselongue": await longPause(item, model: m)
         case "enchaine": await reopening(item, model: m)
         case "coupure": await interruption(item, model: m)
         case "fond": await background(item, model: m)
@@ -407,6 +408,39 @@ enum TestHarness {
         log(closed != nil ? "fin du film : fermé, vu=\(WatchStore.shared.isWatched(item) ? "oui" : "NON")"
                           : "fin du film RATÉE : \(state(p))")
         if p.current != nil { p.close() }
+    }
+
+    /// Une pause plus longue que la patience du serveur (il abandonne la conversion au bout d'une
+    /// minute sans demande), puis des sauts loin devant et en arrière : le film doit repartir seul.
+    @MainActor private static func longPause(_ item: MediaItem, model: LibraryModel) async {
+        let p = PlayerModel.shared
+        model.play(item, fromStart: true)
+        guard await waitUntil(40, { p.isPlaying && p.time > 15 }) != nil else { log("ne démarre pas : \(state(p))"); p.close(); return }
+        p.togglePlay()
+        log("pause à \(Int(p.time)) s")
+        let seconds = value(after: "-bfDuree", count: 1).flatMap { Double($0[0]) } ?? 100
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+        func follow(_ label: String, from start: Double) async {
+            let t = await waitUntil(60, { p.isPlaying && p.seekTarget == nil && p.time > start + 45 })
+            log("\(label) : \(t.map { String(format: "45 s de film en %.0f s", $0) } ?? "BLOQUÉ") ; \(state(p))")
+        }
+        if args.contains("-bfSautEnPause") {
+            // La barre glissée pendant la pause, avec sa vignette, puis lecture.
+            let preview = ScrubPreview()
+            preview.configure(url: p.previewURL, duration: p.duration)
+            preview.request(fraction: 109 / p.duration)
+            _ = await waitUntil(10, { preview.image != nil && !preview.isStale })
+            p.seek(to: 109)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+        }
+        let at = p.time
+        p.togglePlay()
+        await follow("reprise après \(Int(seconds)) s", from: at)
+        for fraction in [0.6, 0.1] {
+            p.seek(toFraction: fraction)
+            await follow("saut à \(Int(fraction * 100)) %", from: p.duration * fraction)
+        }
+        p.close()
     }
 
     /// Ouvre, met en pause et rouvre plusieurs fois, avec et sans fermer : l'appli ne doit jamais se figer
