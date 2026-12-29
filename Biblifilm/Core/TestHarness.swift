@@ -176,6 +176,7 @@ enum TestHarness {
         case "joue": await play(item, model: m)
         case "serie": await series(item, model: m)
         case "apercu": await preview(item)
+        case "reprise": await resumeShared(item, model: m)
         case "pauselongue": await longPause(item, model: m)
         case "enchaine": await reopening(item, model: m)
         case "coupure": await interruption(item, model: m)
@@ -211,6 +212,21 @@ enum TestHarness {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         return nil
+    }
+
+    /// L'endroit laissé par un autre appareil est repris ; puis celui atteint ici est envoyé.
+    @MainActor private static func resumeShared(_ item: MediaItem, model: LibraryModel) async {
+        let p = PlayerModel.shared
+        // Lancé aussitôt la bibliothèque là, comme par quelqu'un de pressé.
+        model.play(item)
+        guard await waitUntil(30, { p.isPlaying && p.time > 5 }) != nil else { log("ne démarre pas : \(state(p))"); return }
+        log(String(format: "repris à %.1f s", p.time))
+        p.seek(to: 1500)
+        _ = await waitUntil(30, { p.isPlaying && p.time > 1503 })
+        p.close()
+        log(String(format: "laissé à %.1f s", WatchStore.shared.record(for: item.id)?.position ?? -1.0))
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        log("problème : \(WatchSync.shared.problem ?? "aucun")")
     }
 
     /// Pendant la lecture, l'écran passe en portrait puis en paysage : l'image doit suivre (recadrage à

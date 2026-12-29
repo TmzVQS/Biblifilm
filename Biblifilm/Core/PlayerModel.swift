@@ -288,19 +288,28 @@ final class PlayerModel: NSObject, ObservableObject {
         lastRecoveryAt = .distantPast
         startStateTicker()
 
-        let resume = fromStart ? nil : WatchStore.shared.resumePosition(for: item)
+        let resume = { @MainActor in fromStart ? nil : WatchStore.shared.resumePosition(for: item) }
+        let catchesUp = !fromStart && WatchSync.shared.needsCatchUp
         endServed()
         var asksServer = MediaServer.shouldStream(item.url)
         #if DEBUG
         if Self.e2eLookupDelay > 0 { asksServer = true }
         #endif
         guard asksServer else {
-            load(item, resumingAt: resume)
+            guard catchesUp else { load(item, resumingAt: resume()); return }
+            isBuffering = true
+            serverLookup = Task { [weak self] in
+                await WatchSync.shared.catchUp()
+                guard let self, !Task.isCancelled, self.current?.id == item.id else { return }
+                self.load(item, resumingAt: resume())
+            }
             return
         }
         // Ask the server for the stream first; if it cannot help, read the file as before.
         isBuffering = true
         serverLookup = Task { [weak self] in
+            // Meanwhile, where another device may have left this film.
+            async let caughtUp: Void = catchesUp ? WatchSync.shared.catchUp() : ()
             var problem: String?
             var stream: MediaServer.Stream?
             #if DEBUG
@@ -328,6 +337,7 @@ final class PlayerModel: NSObject, ObservableObject {
                let have = MediaServer.measuredThroughput, need > have * 0.85 {
                 bitrate = MediaServer.encodedQuality(fitting: have)
             }
+            await caughtUp
             guard let self, !Task.isCancelled, self.current?.id == item.id else { return }
             if let stream {
                 self.served = self.serve(item, stream, bitrate: bitrate)
@@ -335,7 +345,7 @@ final class PlayerModel: NSObject, ObservableObject {
             } else {
                 self.showInfoHUD("Lecture directe — " + (problem ?? "serveur indisponible"))
             }
-            self.load(item, resumingAt: resume)
+            self.load(item, resumingAt: resume())
         }
     }
 
@@ -990,7 +1000,7 @@ final class PlayerModel: NSObject, ObservableObject {
         silenceSaid = current?.id
         showInfoHUD(Self.silentNotice, seconds: 6)
     }
-    private static let silentNotice = "Son Dolby TrueHD : illisible sur l'iPad"
+    private static let silentNotice = "Son Dolby TrueHD : illisible sur l'\(Appareil.nom)"
 
     private func apply(audio id: Int) {
         player.currentAudioTrackIndex = Int32(id)
@@ -1193,6 +1203,16 @@ final class PlayerModel: NSObject, ObservableObject {
     /// at the start of a file, to lose the viewing altogether.
     func persistNow() { persistProgress(force: true) }
 
+    /// The open film went further on another device while it waited here, paused: go there too,
+    /// or resuming would take the other devices back.
+    func historyChanged(_ records: [String: WatchRecord]) {
+        guard let current, !wantsToPlay, pendingResume == nil, duration > 0,
+              let record = records[current.id], record.isResumable,
+              abs(record.position - time) > 1 else { return }
+        seek(to: record.position)
+        lastPersistedPosition = record.position
+    }
+
     private func persistProgress(force: Bool = false) {
         guard let current, duration > 0 else { return }
         // Read the engine rather than the cached `time`: time notifications
@@ -1206,6 +1226,11 @@ final class PlayerModel: NSObject, ObservableObject {
             // Nothing moved (paused, or stalled): don't rewrite the history
             // file every two seconds for the same position.
             if abs(position - lastPersistedPosition) < 0.5 { return }
+        } else if abs(position - lastPersistedPosition) < 0.5 {
+            // Paused since the last save. Quitting, or the Mac going to sleep, is not a viewing:
+            // dating it from now would win over what was watched meanwhile on another device.
+            WatchStore.shared.settle(path: current.id)
+            return
         }
         lastPersist = .now
         lastPersistedPosition = position

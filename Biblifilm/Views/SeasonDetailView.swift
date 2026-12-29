@@ -160,7 +160,7 @@ struct SeasonDetailView: View {
                     }
                     if model.isOnIPad(episode) {
                         Divider()
-                        Button("Supprimer de l'iPad…", role: .destructive) { model.deleting = episode }
+                        Button("Supprimer de l'\(Appareil.nom)…", role: .destructive) { model.deleting = episode }
                     }
                     if group.isCollection {
                         Divider()

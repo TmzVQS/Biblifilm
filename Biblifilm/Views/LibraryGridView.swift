@@ -222,7 +222,7 @@ struct LibraryGridView: View {
         Button("Rechercher les infos à nouveau") { model.refetch(item) }
         if model.isOnIPad(item) {
             Divider()
-            Button("Supprimer de l'iPad…", role: .destructive) { model.deleting = item }
+            Button("Supprimer de l'\(Appareil.nom)…", role: .destructive) { model.deleting = item }
         }
     }
 }
@@ -268,7 +268,7 @@ struct WelcomeView: View {
                     .font(.system(size: 54, weight: .light))
                     .foregroundStyle(Theme.accent)
                 Text("Bienvenue dans Biblifilm").font(.largeTitle.bold())
-                Text("Regarde tes films par le Wi-Fi, ou copiés sur l'iPad.")
+                Text("Regarde tes films par le Wi-Fi, ou copiés sur l'\(Appareil.nom).")
                     .foregroundStyle(.secondary)
                 VStack(spacing: 14) {
                     card("server.rack", "Le serveur Jellyfin de la maison",
@@ -277,8 +277,8 @@ struct WelcomeView: View {
                     card("network", "Un NAS ou un ordinateur",
                          "Un dossier partagé (SMB), lu directement par le Wi-Fi.",
                          "Choisir l'appareil") { model.showingConnect = true }
-                    card("ipad", "Sur cet iPad",
-                         "Copie un film dans Fichiers › Sur mon iPad › Biblifilm, ou depuis le Finder du Mac (iPad branché). Il apparaît tout seul, même sans Wi-Fi.",
+                    card(Appareil.symbole, "Sur cet \(Appareil.nom)",
+                         "Copie un film dans Fichiers › Sur mon \(Appareil.nom) › Biblifilm, ou depuis le Finder du Mac (\(Appareil.nom) branché). Il apparaît tout seul, même sans Wi-Fi.",
                          "Ajouter un dossier ou un disque") { model.chooseFolder() }
                 }
                 .frame(maxWidth: 560)

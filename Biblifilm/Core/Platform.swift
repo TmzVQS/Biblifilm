@@ -17,6 +17,19 @@ extension Image {
 /// iOS peut changer le dossier de l'appli (…/Containers/Data/Application/<identifiant>/) lors d'une
 /// réinstallation, ce que fait Mac Wi-Fi Signer tous les quelques jours. Les chemins enregistrés
 /// (historique, dossiers) sont ramenés au dossier actuel pour ne rien perdre.
+/// L'appareil, tel que les textes de l'appli le nomment.
+enum Appareil {
+    static let estIPhone: Bool = {
+        var info = utsname()
+        uname(&info)
+        let machine = withUnsafeBytes(of: &info.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        let model = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? machine
+        return model.hasPrefix("iPhone")
+    }()
+    static let nom = estIPhone ? "iPhone" : "iPad"
+    static let symbole = estIPhone ? "iphone" : "ipad"
+}
+
 enum ContainerPath {
     static let home = NSHomeDirectory()
     private static let pattern = try! NSRegularExpression(

@@ -21,6 +21,10 @@ struct BiblifilmApp: App {
                 // Quitter l'appli au milieu d'un film : il se met en pause et l'endroit atteint est gardé.
                 PlayerModel.shared.pauseForBackground()
                 AppDelegate.saveWatchState()
+                AppDelegate.sendHistory()
+            case .active:
+                // Ce qui a été regardé sur un autre appareil entre-temps.
+                WatchSync.shared.syncIfStale()
             case .inactive:
                 AppDelegate.saveWatchState()
             default:
@@ -41,6 +45,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         #if DEBUG
         TestHarness.installIfRequested()
         #endif
+        WatchSync.shared.start()
         return true
     }
 
@@ -53,8 +58,34 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func applicationWillTerminate(_ application: UIApplication) {
         Self.saveWatchState()
         let sem = DispatchSemaphore(value: 0)
-        Task.detached { await MetadataService.shared.flush(); sem.signal() }
+        let send = WatchSync.shared.flush()
+        Task.detached {
+            async let sent: Void = send()
+            await MetadataService.shared.flush()
+            await sent
+            sem.signal()
+        }
         _ = sem.wait(timeout: .now() + 2)
+    }
+
+    /// Envoie l'endroit atteint aux autres appareils avant qu'iOS n'endorme l'appli.
+    @MainActor
+    static func sendHistory() {
+        let send = WatchSync.shared.flush()
+        let app = UIApplication.shared
+        var id = UIBackgroundTaskIdentifier.invalid
+        let end = { @MainActor in
+            guard id != .invalid else { return }
+            app.endBackgroundTask(id)
+            id = .invalid
+        }
+        id = app.beginBackgroundTask { MainActor.assumeIsolated { end() } }
+        Task {
+            await send()
+            // Un envoi déjà parti a aussi le temps d'arriver.
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            end()
+        }
     }
 
     /// Écrit tout de suite l'endroit atteint et l'historique.

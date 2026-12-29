@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		01814C8D245A8E97D6BFCF6E /* WatchSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFFB7739D9E294793EECD50E /* WatchSync.swift */; };
 		018B3EC3FE06B1D957433C1C /* LibraryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B85837EF8AD8D90395493EE9 /* LibraryModel.swift */; };
 		0E2985F3C199C5EB19EB6CD0 /* ScrubPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F48F12951D8D05538C615D0 /* ScrubPreview.swift */; };
 		100A19EE2C55D921B75D4DE9 /* IPadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE3B37C8FB988AF071541A0C /* IPadTests.swift */; };
@@ -27,6 +28,7 @@
 		4EC64E2FE859C59BAD0B348F /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7870D17E9177DD751861503 /* RootView.swift */; };
 		58629D8F80733A6DE11C7611 /* MediaServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3EC44E61E76AD962A997D19C /* MediaServerTests.swift */; };
 		5B3344448BD79820EB20B0FC /* LibraryScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F15EA261D6FE9300093C7F6 /* LibraryScanner.swift */; };
+		5DB40AA7CE5138526C3B657E /* WatchSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD515BFCBC98E461EF002000 /* WatchSyncTests.swift */; };
 		5F59A81FC25A1338E797F8BA /* FrameGrabber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ECA9ABD8F8E43E5AF26EAF2 /* FrameGrabber.swift */; };
 		666D94DA2B2E37B29C8C6FFF /* MediaItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58DB3042A4E11831377ED519 /* MediaItem.swift */; };
 		66B26A1276E53E6997376076 /* SeasonDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8283C445AC5C5F786C27F194 /* SeasonDetailView.swift */; };
@@ -115,6 +117,7 @@
 		BDAC05FFC47083D3197B2A7B /* ArtworkCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkCache.swift; sourceTree = "<group>"; };
 		C229746B1FB1442A9AD8B1A8 /* TMDBProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TMDBProvider.swift; sourceTree = "<group>"; };
 		C2BE615A0FA3A29E1C628D92 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
+		CD515BFCBC98E461EF002000 /* WatchSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSyncTests.swift; sourceTree = "<group>"; };
 		CE3B37C8FB988AF071541A0C /* IPadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadTests.swift; sourceTree = "<group>"; };
 		DF77990F1B6759C8AF1C740B /* TVmazeProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVmazeProvider.swift; sourceTree = "<group>"; };
 		E46B6BB6A1607FD670A1F641 /* EntryCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryCard.swift; sourceTree = "<group>"; };
@@ -122,11 +125,12 @@
 		E540BFAD3E26639AFDF00C64 /* FolderAccess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderAccess.swift; sourceTree = "<group>"; };
 		E54CA657A867A7633CDB1632 /* LibraryAndTracksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryAndTracksTests.swift; sourceTree = "<group>"; };
 		E7870D17E9177DD751861503 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		EFFB7739D9E294793EECD50E /* WatchSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchSync.swift; sourceTree = "<group>"; };
 		F446539C7808C5254438A7FA /* Biblifilm.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Biblifilm.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F5BF8E3FB4A81D50C9BF61DC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F9316E396B88A14D3CBFA93B /* FilenameParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameParserTests.swift; sourceTree = "<group>"; };
 		FE3550447FC8C1DB0BCC7B2C /* FilenameParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameParser.swift; sourceTree = "<group>"; };
-		"TEMP_DC58D6EE-729E-4DC2-8308-9B3CA84B0153" /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		"TEMP_0317AEA2-F2ED-4B2B-B3E8-8FE7CD8B4FB6" /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -160,6 +164,7 @@
 				1451B82FE3FF9EF2E95783FC /* TrackLanguage.swift */,
 				6296892598EF492836982A29 /* VLCDiagnostics.swift */,
 				0D58005E2010E29B0E899640 /* WatchStore.swift */,
+				EFFB7739D9E294793EECD50E /* WatchSync.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -208,6 +213,7 @@
 				3EC44E61E76AD962A997D19C /* MediaServerTests.swift */,
 				0C45B9D624736309EFEB93AF /* MultiFolderTests.swift */,
 				17DA7C8EE469ADFDFE303FA5 /* WatchStoreTests.swift */,
+				CD515BFCBC98E461EF002000 /* WatchSyncTests.swift */,
 			);
 			path = Tests;
 			sourceTree = "<group>";
@@ -258,12 +264,12 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		"TEMP_B85F16AF-7311-463C-8045-843C2C8AC48F" /* Biblifilm-iPad */ = {
+		"TEMP_111D8AB8-21E1-4379-B35B-D121295F5E03" /* Biblifilm-iPadOS */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_DC58D6EE-729E-4DC2-8308-9B3CA84B0153" /* Base.xcconfig */,
+				"TEMP_0317AEA2-F2ED-4B2B-B3E8-8FE7CD8B4FB6" /* Base.xcconfig */,
 			);
-			path = "Biblifilm-iPad";
+			path = "Biblifilm-iPadOS";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -367,6 +373,7 @@
 				58629D8F80733A6DE11C7611 /* MediaServerTests.swift in Sources */,
 				96CB671AEAB79C4626464314 /* MultiFolderTests.swift in Sources */,
 				B76517ACACCD20B7972CED79 /* WatchStoreTests.swift in Sources */,
+				5DB40AA7CE5138526C3B657E /* WatchSyncTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -409,6 +416,7 @@
 				1BB0C63B4FFD8610A2B1BA1B /* VLCDiagnostics.swift in Sources */,
 				243BAA95819AFB2F74715307 /* VideoSurface.swift in Sources */,
 				E74C2E01E3CC3EDD9C6664C2 /* WatchStore.swift in Sources */,
+				01814C8D245A8E97D6BFCF6E /* WatchSync.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -444,6 +452,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = NO;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -451,7 +460,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.tmzvqs.biblifilm;
 				PRODUCT_NAME = Biblifilm;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 2;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
 		};
@@ -476,6 +485,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UIRequiresFullScreen = NO;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -483,7 +493,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.tmzvqs.biblifilm;
 				PRODUCT_NAME = Biblifilm;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 2;
+				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
 		};
@@ -499,14 +509,14 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.tmzvqs.biblifilm.tests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 2;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Biblifilm.app/Biblifilm";
 			};
 			name = Debug;
 		};
 		8A3924F6F0D949445BEECD10 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_DC58D6EE-729E-4DC2-8308-9B3CA84B0153" /* Base.xcconfig */;
+			baseConfigurationReference = "TEMP_0317AEA2-F2ED-4B2B-B3E8-8FE7CD8B4FB6" /* Base.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -540,7 +550,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -553,7 +563,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -576,14 +586,14 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.tmzvqs.biblifilm.tests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = 2;
+				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Biblifilm.app/Biblifilm";
 			};
 			name = Release;
 		};
 		CAE2357AE7FD98BEAC3BD233 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_DC58D6EE-729E-4DC2-8308-9B3CA84B0153" /* Base.xcconfig */;
+			baseConfigurationReference = "TEMP_0317AEA2-F2ED-4B2B-B3E8-8FE7CD8B4FB6" /* Base.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -617,7 +627,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -636,7 +646,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.0.2;
+				MARKETING_VERSION = 1.1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

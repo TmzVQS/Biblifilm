@@ -7,6 +7,8 @@ struct ServerSettings: View {
     @AppStorage(MediaServer.enabledKey) private var enabled = false
     @AppStorage(MediaServer.qualityKey) private var quality = MediaServer.directQuality
     @AppStorage(MediaServer.libraryKey) private var showsLibrary = true
+    @AppStorage(WatchSync.enabledKey) private var syncs = true
+    @ObservedObject private var sync = WatchSync.shared
     @State private var address = MediaServer.address
     @State private var user = MediaServer.user
     @State private var password = ""
@@ -41,6 +43,27 @@ struct ServerSettings: View {
                 Text("« Fichier d'origine » envoie le film tel quel : rien n'est réencodé, les sauts sont rapides, toutes les pistes et sous-titres sont là. S'il ne démarre pas ou bloque, Biblifilm passe seul à un flux réencodé. Les autres qualités sont un plafond, pour une connexion lente ou à distance : un film plus lourd est réencodé par le serveur, un film plus léger (un DVDRip, par exemple) est envoyé tel quel, ce qui demande moins au Wi-Fi. Si le Wi-Fi faiblit, Biblifilm baisse seul la qualité.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Section("Entre vos appareils") {
+                Toggle("Synchroniser « Reprendre » et les épisodes vus", isOn: $syncs)
+                    .disabled(!signedIn)
+                    .onChange(of: syncs) { _, _ in WatchSync.shared.accountChanged() }
+                Text("Chaque Biblifilm connecté à ce compte Jellyfin reprend les films et les séries là où un autre les a laissés. Seuls les films présents sur le serveur sont concernés.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if signedIn && syncs {
+                    HStack {
+                        if let problem = sync.problem {
+                            Text(problem).font(.caption).foregroundStyle(.orange)
+                        } else if let date = sync.lastSync {
+                            Text("Synchronisé à \(date.formatted(date: .omitted, time: .shortened))")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Synchroniser") { Task { await WatchSync.shared.sync() } }
+                    }
+                }
             }
 
             Section("Serveur Jellyfin") {

@@ -64,7 +64,7 @@ struct SettingsView: View {
     private var library: some View {
         Section {
             HStack {
-                Label("Sur cet iPad", systemImage: "ipad")
+                Label("Sur cet \(Appareil.nom)", systemImage: Appareil.symbole)
                 Spacer()
                 Text(space).foregroundStyle(.secondary).font(.callout)
             }
@@ -102,7 +102,7 @@ struct SettingsView: View {
         } header: {
             Text("Bibliothèque")
         } footer: {
-            Text("Pour avoir un film sur l'iPad : copie-le dans Fichiers › Sur mon iPad › Biblifilm (ou glisse-le depuis le Finder du Mac, iPad branché). Il apparaît tout seul.")
+            Text("Pour avoir un film sur l'\(Appareil.nom) : copie-le dans Fichiers › Sur mon \(Appareil.nom) › Biblifilm (ou glisse-le depuis le Finder du Mac, \(Appareil.nom) branché). Il apparaît tout seul.")
         }
     }
 
@@ -155,6 +155,7 @@ struct SettingsView: View {
             }
             Button("Restaurer la sauvegarde précédente") {
                 let n = WatchStore.shared.restoreFromBackup()
+                Task { await WatchSync.shared.sync() }
                 restoreMessage = n > 0 ? "\(n) entrées restaurées." : "Aucune sauvegarde utilisable."
             }
             if let restoreMessage {

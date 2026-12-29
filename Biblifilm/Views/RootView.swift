@@ -61,7 +61,7 @@ struct RootView: View {
             if case .success(let urls) = result { model.addPickedFolders(urls) }
         }
         .confirmationDialog(
-            "Supprimer « \(model.deleting?.displayTitle ?? "") » de l'iPad ?",
+            "Supprimer « \(model.deleting?.displayTitle ?? "") » de l'\(Appareil.nom) ?",
             isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }),
             titleVisibility: .visible
         ) {
@@ -71,7 +71,7 @@ struct RootView: View {
             }
             Button("Annuler", role: .cancel) { model.deleting = nil }
         } message: {
-            Text("Le fichier est effacé de l'iPad pour faire de la place. L'historique de visionnage est gardé.")
+            Text("Le fichier est effacé de l'\(Appareil.nom) pour faire de la place. L'historique de visionnage est gardé.")
         }
         .onAppear {
             if CommandLine.arguments.contains("--connect") { model.showingConnect = true }

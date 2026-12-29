@@ -121,7 +121,7 @@ struct ConnectSheet: View {
         } header: {
             Text("Identifiant de l'appareil")
         } footer: {
-            Text("Celui de la session de l'ordinateur ou du NAS. Le mot de passe est gardé dans le trousseau de l'iPad.")
+            Text("Celui de la session de l'ordinateur ou du NAS. Le mot de passe est gardé dans le trousseau de l'\(Appareil.nom).")
         }
     }
 
