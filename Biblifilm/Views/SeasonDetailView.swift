@@ -3,6 +3,8 @@ import SwiftUI
 /// A season's page: cover and summary on top, then every episode as a row you can play.
 struct SeasonDetailView: View {
     @ObservedObject var model: LibraryModel
+    /// Redrawn when the history changes: here, or on another device.
+    @ObservedObject private var history = WatchStore.shared
     let group: SeasonGroup
 
     var body: some View {
@@ -152,6 +154,7 @@ struct SeasonDetailView: View {
                     Button("Lire") { model.play(episode) }
                     if WatchStore.shared.resumePosition(for: episode) != nil {
                         Button("Lire depuis le début") { model.play(episode, fromStart: true) }
+                        Button("Oublier où j'en étais") { WatchStore.shared.forgetPosition(of: episode) }
                     }
                     Button(WatchStore.shared.isWatched(episode)
                            ? "Marquer comme non vu" : "Marquer comme vu") {

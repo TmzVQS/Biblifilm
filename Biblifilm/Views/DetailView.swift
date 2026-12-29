@@ -116,7 +116,7 @@ struct DetailView: View {
                 Button {
                     model.play(item, fromStart: true)
                 } label: {
-                    Label("Reprendre au début", systemImage: "gobackward")
+                    Label("Lire depuis le début", systemImage: "gobackward")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)

@@ -13,14 +13,15 @@ struct EntryCard: View {
     /// How far through this tile the viewer is, and whether it is finished.
     private var progress: Double {
         switch entry {
-        case .single(let item):  return watch.isWatched(item) ? 1 : watch.progress(for: item)
+        case .single(let item):  return isFullyWatched ? 1 : watch.progress(for: item)
         case .season(let group): return watch.progress(in: group)
         }
     }
 
     private var isFullyWatched: Bool {
         switch entry {
-        case .single(let item):  return watch.isWatched(item)
+        // Seen, then started again: it is under way, not finished.
+        case .single(let item):  return watch.isWatched(item) && watch.resumePosition(for: item) == nil
         case .season(let group): return watch.watchedCount(in: group) == group.episodes.count
                                      && !group.episodes.isEmpty
         }

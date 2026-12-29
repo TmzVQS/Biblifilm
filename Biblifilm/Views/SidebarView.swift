@@ -3,6 +3,8 @@ import SwiftUI
 /// Music-style source list: uppercase section headers, symbol + label rows.
 struct SidebarView: View {
     @ObservedObject var model: LibraryModel
+    /// Redrawn when the history changes: here, or on another device.
+    @ObservedObject private var history = WatchStore.shared
     @AppStorage("seriesSectionExpanded") private var seriesExpanded = true
 
     var body: some View {

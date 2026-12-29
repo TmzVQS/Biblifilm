@@ -245,6 +245,16 @@ final class LibraryModel: ObservableObject {
         }
     }
 
+    /// The same film in a folder and on the server, where its path is often another (a NAS mounted
+    /// here, seen from inside there): same name, same size. The name alone is not enough, every
+    /// series may have its "Episode 1.mkv".
+    nonisolated static func isSameFile(_ a: MediaItem, _ b: MediaItem) -> Bool {
+        guard a.filename.lowercased() == b.filename.lowercased() else { return false }
+        if a.fileSize > 0, b.fileSize > 0 { return a.fileSize == b.fileSize }
+        return a.url.deletingLastPathComponent().lastPathComponent.lowercased()
+            == b.url.deletingLastPathComponent().lastPathComponent.lowercased()
+    }
+
     /// Adds the server's films to those of the folders: a file found both ways is kept once.
     private func merge(server: [MediaItem]?, into found: [MediaItem]) -> [MediaItem] {
         let server = server ?? items.filter { serverItemIDs.contains($0.id) }
@@ -253,9 +263,10 @@ final class LibraryModel: ObservableObject {
         var seen = Set(found.map(\.id))
         // Le même film sur l'iPad ou dans un partage (SMB) et sur le serveur : gardé une fois, la copie
         // de l'iPad d'abord (rien ne passe par le réseau), puis le partage, puis le serveur.
-        let have = Set(found.map { $0.filename.lowercased() })
+        let have = Dictionary(grouping: found) { $0.filename.lowercased() }
         var merged = found
-        for item in server where !have.contains(item.filename.lowercased()) && seen.insert(item.id).inserted {
+        for item in server where seen.insert(item.id).inserted {
+            if have[item.filename.lowercased()]?.contains(where: { Self.isSameFile($0, item) }) == true { continue }
             merged.append(item)
         }
         merged.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }

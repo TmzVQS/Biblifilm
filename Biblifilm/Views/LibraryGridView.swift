@@ -3,6 +3,8 @@ import SwiftUI
 /// The main content area: poster grid, or a guidance state when there's nothing to show.
 struct LibraryGridView: View {
     @ObservedObject var model: LibraryModel
+    /// Redrawn when the history changes: here, or on another device.
+    @ObservedObject private var history = WatchStore.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var bannerDismissed = false
 
@@ -210,6 +212,7 @@ struct LibraryGridView: View {
         Button("Lire") { model.play(item) }
         if WatchStore.shared.resumePosition(for: item) != nil {
             Button("Lire depuis le début") { model.play(item, fromStart: true) }
+            Button("Retirer de « Reprendre »") { WatchStore.shared.forgetPosition(of: item) }
         }
         Button(WatchStore.shared.isWatched(item) ? "Marquer comme non vu" : "Marquer comme vu") {
             WatchStore.shared.setWatched(!WatchStore.shared.isWatched(item), for: item)

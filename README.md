@@ -11,7 +11,7 @@ Biblifilm, la vidéothèque façon Netflix, sur iPad et iPhone (iOS / iPadOS 17 
 - **Films sur l'iPad** : copiés dans Fichiers › Sur mon iPad › Biblifilm, sur une clé ou un disque USB.
 - **Par le Wi-Fi** : depuis un serveur **Jellyfin** (trouvé tout seul sur le réseau), en fichier d'origine ou adapté au débit ; Biblifilm baisse la qualité tout seul si le Wi-Fi faiblit. Ou depuis un partage de fichiers (SMB) d'un NAS ou d'un ordinateur.
 - Jaquettes et résumés TMDB, séries rangées par saison, sagas, reprise là où vous vous étiez arrêté, pistes audio et sous-titres, aperçu en glissant dans la barre de lecture.
-- **Reprise entre appareils** : connecté au même compte Jellyfin que Biblifilm sur Mac, l'iPad ou l'iPhone reprend films et séries là où l'autre appareil les a laissés, et inversement (Réglages › Serveur Jellyfin).
+- **Reprise entre appareils** : connecté au même compte Jellyfin que Biblifilm sur Mac, l'iPad ou l'iPhone reprend films et séries là où l'autre appareil les a laissés, et inversement (Réglages › Serveur Jellyfin). Pas encore de serveur ? [Biblifilm sur Mac](../../tree/main#mon-serveur-maison) en installe un tout seul.
 - S'adapte à toutes les tailles : plein écran, Split View, Stage Manager, portrait ou paysage.
 
 Lecteur : VLC (MobileVLCKit), qui lit à peu près tout (MKV, HEVC, AVI…).
@@ -25,7 +25,7 @@ Le fichier `.ipa` n'est **pas signé** : il ne contient aucun compte Apple. Pour
 
 L'appareil doit avoir le **mode développeur** activé (Réglages › Confidentialité et sécurité).
 
-Fichier : [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa), dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) — version 1.1.1. La version Mac, Windows et Linux est sur la branche [`main`](../../tree/main).
+Fichier : [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa), dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) — version 1.1.2. La version Mac, Windows et Linux est sur la branche [`main`](../../tree/main).
 
 ## Gestes
 

@@ -142,6 +142,8 @@ final class WatchStore: ObservableObject {
     }
 
     func setWatched(_ watched: Bool, for item: MediaItem) {
+        // Unseen already: a record would only say that nothing happened.
+        if !watched, records[item.id]?.isStarted != true { return }
         var r = records[item.id] ?? WatchRecord()
         r.watched = watched
         r.lastPlayed = .now
@@ -152,6 +154,10 @@ final class WatchStore: ObservableObject {
         scheduleSave()
         onChange?(item.id, false)
     }
+
+    /// Out of "Reprendre", as if the last viewing had not been started: a film opened by mistake goes
+    /// back to unseen, one seen before stays seen.
+    func forgetPosition(of item: MediaItem) { setWatched(isWatched(item), for: item) }
 
     func setWatched(_ watched: Bool, for items: [MediaItem]) {
         for item in items { setWatched(watched, for: item) }
@@ -234,12 +240,15 @@ final class WatchStore: ObservableObject {
     func saveNow() {
         guard let data = try? JSONEncoder().encode(records) else { return }
 
-        // Keep the previous file as a backup before overwriting. Watch history
-        // is hand-curated and irreplaceable; a rollback beats a rebuild.
+        // Keep the previous file as a backup before overwriting, once a day. Watch history
+        // is hand-curated and irreplaceable; a rollback beats a rebuild. Replaced at every
+        // save, the backup was two seconds old by the time a mistake was noticed.
         // Never let an empty state overwrite a populated backup.
         let backup = fileURL.deletingLastPathComponent()
             .appendingPathComponent("watch-state.backup.json")
-        if !records.isEmpty, let previous = try? Data(contentsOf: fileURL), !previous.isEmpty {
+        let taken = (try? backup.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let due = taken.map { Date().timeIntervalSince($0) > 86_400 } ?? true
+        if due, !records.isEmpty, let previous = try? Data(contentsOf: fileURL), !previous.isEmpty {
             try? previous.write(to: backup, options: .atomic)
         }
         try? data.write(to: fileURL, options: .atomic)
