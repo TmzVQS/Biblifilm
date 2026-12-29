@@ -107,7 +107,7 @@ enum MediaServer {
         ? ProcessInfo.processInfo.environment["BIBLIFILM_E2E_SERVER_TOKEN"]?.components(separatedBy: "|").last : nil
     /// The app of the end-to-end tests never opens the Keychain: the session there is the real app's,
     /// and asking for it stops the test at launch on a permission window.
-    private static let isE2E = Bundle.main.bundleIdentifier == "com.biblifilm.e2e"
+    nonisolated(unsafe) static var isE2E = Bundle.main.bundleIdentifier == "com.biblifilm.e2e"
     #endif
 
     static var token: String? {
@@ -661,21 +661,36 @@ enum MediaServer {
         return request
     }
 
-    private static func json(_ base: URL, _ path: String, method: String = "GET", body: Data? = nil,
-                             token: String?) async throws -> [String: Any] {
+    static func json(_ base: URL, _ path: String, method: String = "GET", body: Data? = nil,
+                     token: String?, timeout: TimeInterval = 15) async throws -> [String: Any] {
+        let data = try await answer(base, path, method: method, body: body, token: token, timeout: timeout)
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw Failure(message: "Réponse du serveur illisible.")
+        }
+        return object
+    }
+
+    /// A request whose answer may be empty, or a list.
+    @discardableResult
+    static func send(_ base: URL, _ path: String, method: String, body: [String: Any]?, token: String?) async throws -> Data {
+        try await answer(base, path, method: method, body: try body.map { try JSONSerialization.data(withJSONObject: $0) },
+                         token: token, timeout: 30)
+    }
+
+    private static func answer(_ base: URL, _ path: String, method: String, body: Data?,
+                               token: String?, timeout: TimeInterval) async throws -> Data {
         let data: Data, response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: makeRequest(base, path, method: method, body: body, token: token))
+            var request = makeRequest(base, path, method: method, body: body, token: token)
+            request.timeoutInterval = timeout
+            (data, response) = try await URLSession.shared.data(for: request)
         } catch {
             let place = base.host.map { host in base.port.map { "\(host):\($0)" } ?? host } ?? base.absoluteString
             throw Failure(message: "Serveur injoignable (\(place)) : \(error.localizedDescription)")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw Failure(message: "Le serveur a refusé (\(status)).") }
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw Failure(message: "Réponse du serveur illisible.")
-        }
-        return object
+        return data
     }
 
     /// The value for `key` in `object`, whatever the casing the server uses.

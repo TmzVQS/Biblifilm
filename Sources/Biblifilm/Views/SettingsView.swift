@@ -9,16 +9,20 @@ struct SettingsView: View {
     @State private var keyStatus: KeyStatus = .unknown
     @State private var isTestingKey = false
 
+    enum Tab: String { case general, metadata, server }
+    static let tabKey = "settingsTab"
+    @AppStorage(SettingsView.tabKey) private var tab = Tab.general
+
     private enum KeyStatus {
         case unknown, valid, invalid(String)
     }
 
     var body: some View {
-        TabView {
-            general.tabItem { Label("Général", systemImage: "gearshape") }
-            metadata.tabItem { Label("Métadonnées", systemImage: "sparkle.magnifyingglass") }
-            ServerSettings(libraryPaths: settings.libraryPaths)
-                .tabItem { Label("Serveur", systemImage: "server.rack") }
+        TabView(selection: $tab) {
+            general.tabItem { Label("Général", systemImage: "gearshape") }.tag(Tab.general)
+            metadata.tabItem { Label("Métadonnées", systemImage: "sparkle.magnifyingglass") }.tag(Tab.metadata)
+            ServerSettings(libraryPaths: settings.libraryPaths, model: model)
+                .tabItem { Label("Serveur", systemImage: "server.rack") }.tag(Tab.server)
         }
         .frame(width: 520, height: 600)
         .task { await refreshCacheInfo() }
@@ -70,7 +74,7 @@ struct SettingsView: View {
             }
             Section {
                 Button("Analyser à nouveau") { model.rescan() }
-                    .disabled(settings.libraryPaths.isEmpty)
+                    .disabled(!model.hasLibrary)
             }
             Section {
                 LabeledContent("VLC") {

@@ -24,6 +24,7 @@ struct BiblifilmApp: App {
                     .keyboardShortcut("o", modifiers: .command)
                 Button("Se connecter à un NAS ou un PC…") { model.showingConnect = true }
                     .keyboardShortcut("k", modifiers: .command)
+                Button("Mon serveur maison…") { model.showingHomeServer = true }
                 Button("Analyser à nouveau") { model.rescan() }
                     .keyboardShortcut("r", modifiers: .command)
                     .disabled(!model.hasLibrary)

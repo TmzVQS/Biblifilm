@@ -191,6 +191,41 @@ struct WatchStoreTests {
         #expect(fresh.resumePosition(for: a) == 100)
     }
 
+    @Test func aFilmStartedByMistakeLeavesReprendre() {
+        let (store, _) = makeStore()
+        let new = makeItem("A.2001.mkv"), seen = makeItem("B.2002.mkv")
+        store.setWatched(true, for: seen)
+        for film in [new, seen] {
+            store.update(path: film.id, position: 300, duration: 1000)
+            #expect(store.resumePosition(for: film) == 300)
+            store.forgetPosition(of: film)
+            #expect(store.resumePosition(for: film) == nil)
+        }
+        #expect(!store.isWatched(new))
+        #expect(store.isWatched(seen))
+    }
+
+    @Test func theBackupOutlivesAMistake() {
+        let (store, url) = makeStore()
+        let group = season(3)
+        store.setWatched(true, for: group.episodes)
+        store.saveNow()
+        store.saveNow()
+        store.setWatched(false, for: group.episodes)
+        store.saveNow()
+        store.saveNow()
+        store.saveNow()
+        #expect(store.watchedCount(in: group) == 0)
+        #expect(WatchStore(fileURL: url).restoreFromBackup() == 3)
+        #expect(WatchStore(fileURL: url).watchedCount(in: group) == 3)
+    }
+
+    @Test func markingUnseenWhatWasNeverSeenLeavesNoTrace() {
+        let (store, _) = makeStore()
+        store.setWatched(false, for: season(3).episodes)
+        #expect(store.records.isEmpty)
+    }
+
     @Test func emptyStateNeverOverwritesTheBackup() throws {
         let (store, url) = makeStore()
         let a = makeItem("A.2001.mkv")

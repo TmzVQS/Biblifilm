@@ -23,6 +23,40 @@ Biblifilm existe aussi pour Windows et pour Linux : des applications natives en 
 
 Biblifilm existe aussi pour **iPad et iPhone** (iOS / iPadOS 17+) : films sur l'appareil ou par le Wi-Fi depuis Jellyfin ou un NAS. Le fichier [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa) (non signé, à signer avec votre propre compte Apple, par exemple avec [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner)) est dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) ; le code et les captures sont sur la branche [`ipadOS`](https://github.com/TmzVQS/Biblifilm/tree/ipadOS).
 
+## Mon serveur maison
+
+Pour voir ses films sur l'iPad, l'iPhone ou un autre Mac, il faut un petit serveur chez soi. Biblifilm
+l'installe et le règle tout seul, sans rien connaître au sujet :
+
+1. Au premier lancement, cliquez sur **Créer mon serveur maison** (ou, plus tard, **Réglages → Serveur**).
+2. Choisissez un nom, un mot de passe et les dossiers à partager.
+3. Patientez quelques minutes. La fenêtre donne ensuite l'adresse à entrer sur les autres appareils.
+
+<p align="center"><img src="docs/serveur-maison.png" width="420" alt="Installation du serveur, étape par étape"></p>
+
+Le serveur est [Jellyfin](https://jellyfin.org), gratuit et libre. Biblifilm le télécharge sur le site
+officiel, vérifie qu'il est bien signé par le projet Jellyfin, l'installe dans Applications, crée le compte,
+ajoute les dossiers et s'y connecte. Les films ne sont ni déplacés, ni envoyés sur Internet.
+
+Ensuite, dans **Réglages → Serveur** :
+
+- voir s'il est en marche, le démarrer, l'arrêter, le lancer avec la session ;
+- ajouter ou retirer des dossiers partagés ;
+- **Ouvrir Jellyfin dans le navigateur**, pour les réglages avancés ;
+- **Supprimer Jellyfin de ce Mac**, en gardant ou non ses réglages. Les films et l'historique de Biblifilm
+  restent.
+
+Bon à savoir :
+
+- S'il y a déjà un serveur Jellyfin sur le réseau, Biblifilm le signale et propose de s'y connecter : un
+  seul suffit pour toute la maison.
+- Le Mac qui sert les films doit rester allumé et ne pas se mettre en veille, et les appareils être sur le
+  même réseau.
+- macOS peut demander si « Jellyfin Server » a le droit de lire vos dossiers : acceptez, sinon il ne verra
+  aucun film.
+- Il faut un compte administrateur et 1,5 Go de libre. Sous Windows et Linux, Jellyfin s'installe
+  depuis [son site](https://jellyfin.org/downloads/).
+
 ## Reprendre sur un autre appareil
 
 Les Biblifilm pour Mac, iPad et iPhone connectés au même compte **Jellyfin** (**Réglages → Serveur**)
@@ -227,6 +261,7 @@ titre de l'épisode — puis par numéro de saison.
 Biblifilm suit où vous en êtes, façon Netflix, et l'état survit à la fermeture
 de l'app.
 
+- **Retirer de « Reprendre »** (clic droit sur un film commencé) l'enlève de la liste, sans le marquer comme vu.
 - Une **barre de progression** rose court en bas de la jaquette d'un titre commencé.
 - Une **pastille ✓** marque un film ou une saison entièrement vus.
 - Une saison affiche **« 5/28 vus »** et une progression cumulée.
@@ -376,6 +411,9 @@ Sources/Biblifilm/
     FilenameParser.swift    release name -> title, season/episode, year
     FolderWatcher.swift     FSEvents watch so new files appear on their own
     WatchStore.swift        resume positions + watched state, persisted
+    WatchSync.swift         the same history on every device, through Jellyfin
+    MediaServer.swift       Jellyfin client: search, sign-in, streaming
+    HomeServer.swift        installs, sets up and removes Jellyfin on this Mac
     PlayerModel.swift       the embedded player: VLCKit engine + progress
   Views/
     PlayerScreen.swift      full-window playback UI + keyboard monitor
@@ -410,6 +448,13 @@ temporaire : l'historique et les réglages réels ne sont jamais touchés. Chacu
 lit une courte vidéo générée sur place, la quitte d'une façon donnée (⌘Q,
 plein écran, pause, Apple Event, SIGTERM, arrêt forcé, fermeture de fenêtre,
 Échap, épisode suivant, fin de fichier) et vérifie la position enregistrée.
+
+Vie complète d'un serveur maison avec le vrai Jellyfin (165 Mo téléchargés, port 8096 libre, aucun
+Jellyfin installé) : dossier de travail vide, dossier de films, nombre de vidéos attendu.
+
+```bash
+BIBLIFILM_HOMESERVER="/tmp/essai|/tmp/films|10" ./Tests/run-unit.sh --filter testFromNothing
+```
 
 Balayage de la vraie bibliothèque par le parseur, en lecture seule :
 

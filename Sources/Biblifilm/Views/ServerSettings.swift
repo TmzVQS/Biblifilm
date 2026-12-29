@@ -3,6 +3,8 @@ import SwiftUI
 /// "Serveur": play the films of a NAS through its Jellyfin server, at a bitrate the Wi-Fi can carry.
 struct ServerSettings: View {
     let libraryPaths: [String]
+    @ObservedObject var model: LibraryModel
+    @State private var creating = false
 
     @AppStorage(MediaServer.enabledKey) private var enabled = false
     @AppStorage(MediaServer.qualityKey) private var quality = MediaServer.directQuality
@@ -10,6 +12,7 @@ struct ServerSettings: View {
     @AppStorage(WatchSync.enabledKey) private var syncs = true
     @ObservedObject private var sync = WatchSync.shared
     @State private var address = MediaServer.address
+    @State private var lastAddress = MediaServer.address
     @State private var user = MediaServer.user
     @State private var password = ""
     @State private var signedIn = MediaServer.isSignedIn
@@ -19,6 +22,8 @@ struct ServerSettings: View {
 
     var body: some View {
         Form {
+            HomeServerSection(libraryPaths: libraryPaths) { creating = true }
+
             Section {
                 Toggle("Lire les films réseau par le serveur", isOn: $enabled)
                     .disabled(!signedIn)
@@ -66,11 +71,12 @@ struct ServerSettings: View {
                 }
             }
 
-            Section("Serveur Jellyfin") {
+            Section("Connexion au serveur Jellyfin") {
                 if signedIn {
                     LabeledContent("Connecté") {
                         Text("\(MediaServer.user) · \(MediaServer.address)").foregroundStyle(.secondary)
                     }
+                    Button("Ouvrir Jellyfin dans le navigateur") { HomeServer.openInBrowser(MediaServer.address) }
                     Button("Se déconnecter") {
                         MediaServer.signOut()
                         signedIn = false
@@ -103,6 +109,15 @@ struct ServerSettings: View {
             }
         }
         .formStyle(.grouped)
+        .sheet(isPresented: $creating) { HomeServerSheet(model: model) }
+        .onReceive(NotificationCenter.default.publisher(for: MediaServer.libraryChanged)) { _ in
+            signedIn = MediaServer.isSignedIn
+            if signedIn { address = MediaServer.address; user = MediaServer.user }
+        }
+        // Chosen in the "serveur maison" window while this one was already open.
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
+            if !signedIn, MediaServer.address != lastAddress { lastAddress = MediaServer.address; address = lastAddress }
+        }
         .task { if !signedIn && address.isEmpty { await search() } }
     }
 

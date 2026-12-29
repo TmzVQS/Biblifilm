@@ -3,6 +3,8 @@ import SwiftUI
 /// The main content area: poster grid, or a guidance state when there's nothing to show.
 struct LibraryGridView: View {
     @ObservedObject var model: LibraryModel
+    /// Redrawn when the history changes: here, or on another device.
+    @ObservedObject private var history = WatchStore.shared
     @ObservedObject private var settings = AppSettings.shared
     @State private var bannerDismissed = false
 
@@ -17,7 +19,10 @@ struct LibraryGridView: View {
                     message: "Choisissez les dossiers qui contiennent vos films et séries : sur ce Mac, sur un disque, ou sur un NAS ou un autre ordinateur (⌘K). Biblifilm les analysera et retrouvera les titres et les jaquettes.",
                     actionTitle: "Choisir un dossier…") { model.chooseFolder() }
                 .overlay(alignment: .bottom) {
-                    Button("Se connecter à un NAS ou un PC…") { model.showingConnect = true }
+                    VStack(spacing: 10) {
+                        Button("Se connecter à un NAS ou un PC…") { model.showingConnect = true }
+                        Button("Créer mon serveur maison, pour voir mes films partout…") { model.showingHomeServer = true }
+                    }
                         .buttonStyle(.link)
                         .padding(.bottom, 40)
                 }
@@ -188,6 +193,7 @@ struct LibraryGridView: View {
         Button("Lire dans VLC") { model.play(item) }
         if WatchStore.shared.resumePosition(for: item) != nil {
             Button("Lire depuis le début") { model.play(item, fromStart: true) }
+            Button("Retirer de « Reprendre »") { WatchStore.shared.forgetPosition(of: item) }
         }
         Button(WatchStore.shared.isWatched(item) ? "Marquer comme non vu" : "Marquer comme vu") {
             WatchStore.shared.setWatched(!WatchStore.shared.isWatched(item), for: item)
