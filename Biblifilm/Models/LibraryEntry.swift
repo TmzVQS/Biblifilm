@@ -202,15 +202,13 @@ enum LibraryEntry: Identifiable, Hashable {
         }
         // A film TMDB puts in no saga, but whose title starts with one that is here ("Vendredi 13",
         // the 2009 remake), joins it.
-        let known = sagaOrder
-        for item in loose {
+        let known = sagaOrder.map { (name: $0, folded: SagaOverrides.fold($0)) }
+        for item in loose where !known.isEmpty {
             let title = SagaOverrides.fold(item.metadata?.matched == true ? item.metadata?.seriesTitle ?? item.parsed.title
                                                                          : item.parsed.title)
-            if let saga = known.first(where: { name in
-                let n = SagaOverrides.fold(name)
-                return title == n || [" ", ":", ",", " -"].contains { title.hasPrefix(n + $0) }
-            }) {
-                add(item, to: saga)
+            if let saga = known.first(where: { title.hasPrefix($0.folded)
+                && (title == $0.folded || " :,".contains(title[title.index(title.startIndex, offsetBy: $0.folded.count)])) }) {
+                add(item, to: saga.name)
             }
         }
         let grouped = Set(sagas.filter { $0.value.count >= 2 }.values.flatMap { $0.map(\.id) })
@@ -259,6 +257,8 @@ enum LibraryEntry: Identifiable, Hashable {
 /// a saga name, or "" for "in no saga".
 enum SagaOverrides {
     static let key = "sagaOverrides"
+    /// Goes up at every change, for whoever keeps a list worked out from these.
+    nonisolated(unsafe) private(set) static var revision = 0
 
     static var all: [String: String] {
         UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
@@ -269,6 +269,7 @@ enum SagaOverrides {
         var map = all
         map[item.parsed.showKey] = saga?.trimmingCharacters(in: .whitespaces)
         UserDefaults.standard.set(map, forKey: key)
+        revision += 1
     }
 
     static func hasOverride(_ item: MediaItem) -> Bool { all[item.parsed.showKey] != nil }

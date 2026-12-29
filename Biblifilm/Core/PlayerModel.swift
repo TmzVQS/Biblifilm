@@ -125,6 +125,7 @@ final class PlayerModel: NSObject, ObservableObject {
     /// the only honest sign that playback has died.
     private var lastEngineTime: Int32 = -1
     private var lastProgressAt: Date = .distantPast
+    private var lastStallCheck: Date = .distantPast
     /// Reloads tried for the current stall, and when the last one happened.
     private var recoveryAttempts = 0
     private var lastRecoveryAt: Date = .distantPast
@@ -319,7 +320,7 @@ final class PlayerModel: NSObject, ObservableObject {
             }
             #endif
             if problem == nil {
-                do { stream = try await MediaServer.stream(for: item.url) } catch { problem = error.localizedDescription }
+                do { stream = try await MediaServer.stream(for: item.url, size: item.fileSize) } catch { problem = error.localizedDescription }
             }
             var bitrate = MediaServer.quality
             // La qualité choisie est un plafond : un fichier qui pèse déjà moins (un DVDRip à 1,3 Mb/s
@@ -582,10 +583,19 @@ final class PlayerModel: NSObject, ObservableObject {
     private func armOpenWatchdog(for item: MediaItem) {
         openWatchdog?.cancel()
         openWatchdog = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 15_000_000_000)
-            guard !Task.isCancelled, let self, !self.hasPlayed,
-                  !self.pausedByUser,
-                  self.current?.id == item.id else { return }
+            var read: Int32 = 0
+            // Fifteen seconds; up to three times that while a film from the server is arriving, only
+            // slowly. The encoded stream, often heavier than the file, would not come any faster.
+            for round in 1...3 {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard !Task.isCancelled, let self, !self.hasPlayed,
+                      !self.pausedByUser,
+                      self.current?.id == item.id else { return }
+                let now = self.player.media?.statistics.readBytes ?? 0
+                guard round < 3, self.served?.direct == true, now != read else { break }
+                read = now
+            }
+            guard let self else { return }
             self.unlessServerGone(item, resumingAt: self.pendingResume, reason: "le fichier ne démarre pas") {
                 if self.fallBackToEncoding("le fichier ne démarre pas") { return }
                 self.isBuffering = false
@@ -806,7 +816,9 @@ final class PlayerModel: NSObject, ObservableObject {
     func playNext() {
         guard !queue.isEmpty else { return }
         let next = queue.removeFirst()
-        start(next, fromStart: true)
+        // Begun earlier, here or on another device, and not seen yet: it goes on from there.
+        let begun = WatchStore.shared.resumePosition(for: next) != nil && !WatchStore.shared.isWatched(next)
+        start(next, fromStart: !begun)
         // The controls are usually hidden when an episode rolls over, so say
         // out loud what just started.
         let label = [next.playerSubtitle, next.playerTitle]
@@ -1356,8 +1368,17 @@ final class PlayerModel: NSObject, ObservableObject {
     /// alive or dead, so the clock is what we watch: when it stands still
     /// while nobody asked for a pause, playback is gone.
     private func checkForStall() {
+        // A Mac waking up finds a clock that has not moved since it went to sleep.
+        let slept = Date().timeIntervalSince(lastStallCheck) > 3
+        lastStallCheck = .now
         guard current != nil, hasPlayed, !pausedByUser, failure == nil,
-              awaitingVolume == nil else { return }
+              awaitingVolume == nil, !slept else {
+            // The still clock of a pause is no freeze. Counted from before it, the first look after
+            // "play" -- the engine not yet moving again -- took any pause of more than six seconds
+            // for one, and reloaded the film three seconds back.
+            lastProgressAt = .now
+            return
+        }
         // The last seconds of a file legitimately stop the clock. That is
         // checkForEndOfFile's business, not this one.
         if duration > 0 && time >= duration - Self.endOfFileSlack { return }
