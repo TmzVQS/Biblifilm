@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APP = os.path.join(ROOT, ".build", "e2e", "BiblifilmE2E.app")
@@ -664,10 +665,74 @@ def scrub_preview():
         app.kill()
 
 
+def account_spot(path, position=None):
+    """The spot the server keeps for a film; writes one, as another device would, when given."""
+    address, user, token = os.environ["BIBLIFILM_E2E_SERVER_TOKEN"].split("|")
+
+    def ask(url, body=None):
+        request = urllib.request.Request(address + url, data=json.dumps(body).encode() if body else None, headers={
+            "Content-Type": "application/json",
+            "Authorization": f'MediaBrowser Client="E2E", Device="E2E", DeviceId="e2e", Version="1", Token="{token}"'})
+        with urllib.request.urlopen(request, timeout=15) as answer:
+            return json.load(answer)
+
+    items = ask(f"/Users/{user}/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Video&Fields=Path")["Items"]
+    item = next(i for i in items if i["Path"] == path)
+    if position is not None:
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        ask(f"/UserItems/{item['Id']}/UserData?userId={user}",
+            {"PlaybackPositionTicks": int(position * 1e7), "Played": False, "LastPlayedDate": now})
+        return position
+    return item["UserData"]["PlaybackPositionTicks"] / 1e7
+
+
+def shared_history():
+    """Left on one device, picked up on another; and a film left paused does not undo what was
+    watched elsewhere meanwhile. Writes to the account's history: only on a server made for tests,
+    named by BIBLIFILM_E2E_SYNC_FILM="path of a long film on that server"."""
+    film = os.environ.get("BIBLIFILM_E2E_SYNC_FILM")
+    if not film or "BIBLIFILM_E2E_SERVER_TOKEN" not in os.environ:
+        print("  (pas de serveur de test : ignoré)")
+        return
+    env = dict(server_env(), BIBLIFILM_E2E_SYNC="1")
+    account_spot(film, 600)
+
+    first = App(os.path.join(WORK, "shared_history_1"), [film], env)
+    try:
+        state = first.wait_until_time(601)
+        check(state["time"] < 640, f"started at {state['time']:.0f}s, not at the other device's 600s")
+        first.send("seek 900")
+        first.wait_until_time(905)
+        first.send("terminate")
+        first.wait_exit()
+        left = first.records()[film]["position"]
+    finally:
+        first.kill()
+    kept = account_spot(film)
+    check(abs(kept - left) < 1, f"left at {left:.1f}s, the server has {kept:.1f}s")
+
+    second = App(os.path.join(WORK, "shared_history_2"), [film], env)
+    try:
+        state = second.wait_until_time(left)
+        check(state["time"] < left + 30, f"resumed at {state['time']:.0f}s, left at {left:.0f}s")
+        second.send("pause")
+        second.wait_for(lambda s: not s.get("isPlaying"), "pause")
+        time.sleep(3)
+        account_spot(film, 2000)   # watched on, on the first device
+        second.send("sync")
+        second.wait_for(lambda s: abs(s.get("time", 0) - 2000) < 8, "the paused film to follow")
+        second.send("terminate")
+        second.wait_exit()
+    finally:
+        second.kill()
+    kept = account_spot(film)
+    check(abs(kept - 2000) < 8, f"quitting a paused film took the account back to {kept:.0f}s")
+
+
 SCENARIOS = [quit_menu, quit_keyboard, quit_fullscreen, quit_paused, quit_appleevent, sigterm, force_quit,
              close_window, escape, resume_after_quit, next_episode, next_in_credits, end_of_file,
              next_slow_server, end_slow_server,
-             rewatch_resume, scrub_preview, served, served_direct, served_fallback, served_next, served_end]
+             rewatch_resume, scrub_preview, served, served_direct, served_fallback, served_next, served_end, shared_history]
 
 
 def main():

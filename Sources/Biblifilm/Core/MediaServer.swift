@@ -62,6 +62,7 @@ enum MediaServer {
         let saved = defaults.integer(forKey: qualityKey)
         if saved == 120_000_000 || saved == 0 { defaults.set(directQuality, forKey: qualityKey) }
     }
+    static var userId: String? { defaults.string(forKey: userIdKey) }
     static var isSignedIn: Bool { token != nil && defaults.string(forKey: userIdKey) != nil }
     /// The server's films are listed in the library, beside those of the folders: no share needs
     /// to be mounted to see them. On unless turned off.
@@ -102,12 +103,16 @@ enum MediaServer {
 
     #if DEBUG
     /// End-to-end tests only: a session token given directly, kept in memory, never in the Keychain.
-    nonisolated(unsafe) static var e2eToken: String?
+    nonisolated(unsafe) static var e2eToken: String? = isE2E
+        ? ProcessInfo.processInfo.environment["BIBLIFILM_E2E_SERVER_TOKEN"]?.components(separatedBy: "|").last : nil
+    /// The app of the end-to-end tests never opens the Keychain: the session there is the real app's,
+    /// and asking for it stops the test at launch on a permission window.
+    private static let isE2E = Bundle.main.bundleIdentifier == "com.biblifilm.e2e"
     #endif
 
     static var token: String? {
         #if DEBUG
-        if let e2eToken { return e2eToken }
+        if isE2E || e2eToken != nil { return e2eToken }
         #endif
         var query = baseQuery
         query[kSecReturnData as String] = true
@@ -119,6 +124,9 @@ enum MediaServer {
     }
 
     private static func saveToken(_ value: String?) {
+        #if DEBUG
+        if isE2E { e2eToken = value; return }
+        #endif
         SecItemDelete(baseQuery as CFDictionary)
         guard let value else { return }
         var item = baseQuery
@@ -205,9 +213,7 @@ enum MediaServer {
         }
         let answer = try await json(base, "Users/\(userId)/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Video"
                                     + "&Fields=Path,MediaSources,DateCreated&EnableImages=false", token: token)
-        let dates = ISO8601DateFormatter()
-        dates.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let plainDates = ISO8601DateFormatter()
+        let dates = ServerDates()
         var files: [LibraryFile] = []
         var byName: [String: [(id: String, path: String)]] = [:]
         for item in array(answer, "Items") ?? [] {
@@ -215,13 +221,7 @@ enum MediaServer {
             byName[key((path as NSString).lastPathComponent), default: []].append((id, path))
             let source = (array(item, "MediaSources") ?? []).first ?? [:]
             let size = (value(source, "Size") as? NSNumber)?.int64Value ?? 0
-            // Jellyfin writes seven decimals ("…:12.1234567Z"), which the formatter refuses: cut to three.
-            var created = string(item, "DateCreated") ?? ""
-            if let dot = created.firstIndex(of: "."), let zone = created[dot...].firstIndex(where: { $0 == "Z" || $0 == "+" }) {
-                let fraction = created[created.index(after: dot)..<zone].prefix(3)
-                created = String(created[..<dot]) + "." + fraction + String(created[zone...])
-            }
-            let added = dates.date(from: created) ?? plainDates.date(from: created) ?? .distantPast
+            let added = dates.read(string(item, "DateCreated")) ?? .distantPast
             files.append(LibraryFile(path: path, size: size, added: added))
         }
         index = (.now, byName)
@@ -233,6 +233,69 @@ enum MediaServer {
             roots = folders.flatMap { (value($0, "Locations") as? [String]) ?? [] }
         }
         return (files, roots)
+    }
+
+    // MARK: The history, shared between devices
+
+    /// One video of the server, with how far this account got in it.
+    struct WatchEntry: Sendable {
+        let id: String
+        let path: String
+        let runtime: Double     // seconds, 0 when the server does not know
+        let state: ServerWatchState
+    }
+
+    /// Jellyfin counts time in ticks of 100 ns.
+    private static let ticksPerSecond = 10_000_000.0
+
+    static func watchEntries() async throws -> [WatchEntry] {
+        guard let base = baseURL(from: address), let token, let userId else {
+            throw Failure(message: "Pas connecté au serveur.")
+        }
+        let answer = try await json(base, "Users/\(userId)/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Video"
+                                    + "&Fields=Path&EnableImages=false&EnableUserData=true", token: token)
+        let dates = ServerDates()
+        return (array(answer, "Items") ?? []).compactMap { item in
+            guard let id = string(item, "Id"), let path = string(item, "Path") else { return nil }
+            let data = dict(item, "UserData") ?? [:]
+            let state = ServerWatchState(
+                position: ((value(data, "PlaybackPositionTicks") as? NSNumber)?.doubleValue ?? 0) / ticksPerSecond,
+                played: bool(data, "Played") ?? false,
+                lastPlayed: dates.read(string(data, "LastPlayedDate")))
+            return WatchEntry(id: id, path: path,
+                              runtime: ((value(item, "RunTimeTicks") as? NSNumber)?.doubleValue ?? 0) / ticksPerSecond,
+                              state: state)
+        }
+    }
+
+    /// Written as a whole, with the date of the viewing. The "now playing" reports Jellyfin's own apps
+    /// send would not do: they forget a spot in the first minutes, and date everything from now.
+    static func saveWatchState(_ state: ServerWatchState, itemId: String) async throws {
+        guard let base = baseURL(from: address), let token, let userId else {
+            throw Failure(message: "Pas connecté au serveur.")
+        }
+        var body: [String: Any] = ["PlaybackPositionTicks": Int64(state.position * ticksPerSecond),
+                                   "Played": state.played]
+        if let date = state.lastPlayed { body["LastPlayedDate"] = ServerDates().write(date) }
+        _ = try await json(base, "UserItems/\(itemId)/UserData?userId=\(userId)", method: "POST",
+                           body: try JSONSerialization.data(withJSONObject: body), token: token)
+    }
+
+    struct ServerDates {
+        private let precise = ISO8601DateFormatter()
+        private let plain = ISO8601DateFormatter()
+        init() { precise.formatOptions = [.withInternetDateTime, .withFractionalSeconds] }
+
+        /// Jellyfin writes seven decimals ("…:12.1234567Z"), which the formatter refuses: cut to three.
+        func read(_ text: String?) -> Date? {
+            guard var text else { return nil }
+            if let dot = text.firstIndex(of: "."), let zone = text[dot...].firstIndex(where: { "Z+-".contains($0) }) {
+                let fraction = text[text.index(after: dot)..<zone].prefix(3)
+                text = String(text[..<dot]) + "." + fraction + String(text[zone...])
+            }
+            return precise.date(from: text) ?? plain.date(from: text)
+        }
+        func write(_ date: Date) -> String { precise.string(from: date) }
     }
 
     // MARK: Finding the server
@@ -487,6 +550,13 @@ enum MediaServer {
             shared(mine, a.path) < shared(mine, b.path)
         }?.id
     }
+
+    /// What two paths have in common from the end: 1 is the file name alone, 2 its folder too.
+    static func sharedFolders(_ a: String, _ b: String) -> Int {
+        shared(a.split(separator: "/").reversed().map { key(String($0)) }, b)
+    }
+
+    static func nameKey(_ path: String) -> String { key((path as NSString).lastPathComponent) }
 
     private static func shared(_ mine: [String], _ path: String) -> Int {
         let theirs = path.split(separator: "/").reversed().map { key(String($0)) }

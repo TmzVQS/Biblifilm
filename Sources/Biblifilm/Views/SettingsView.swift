@@ -138,6 +138,7 @@ struct SettingsView: View {
                 }
                 Button("Restaurer la sauvegarde précédente") {
                     let n = WatchStore.shared.restoreFromBackup()
+                    Task { await WatchSync.shared.sync() }
                     restoreMessage = n > 0
                         ? "\(n) entrées restaurées."
                         : "Aucune sauvegarde utilisable."

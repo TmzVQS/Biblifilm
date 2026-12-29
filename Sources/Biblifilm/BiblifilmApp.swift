@@ -75,11 +75,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if DEBUG
         E2EHarness.installIfRequested()
         #endif
+        WatchSync.shared.start()
 
         // Les builds de développement (et les tests E2E) ne se mettent pas à jour.
         #if !DEBUG
         SelfUpdate.start(repo: "TmzVQS/Biblifilm")
         #endif
+    }
+
+    /// Back from another window, or from another device: what was watched there shows up here.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        WatchSync.shared.syncIfStale()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -114,7 +120,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // out the full two-second timeout with the cache unwritten. Detached,
         // it runs on the concurrent pool and signals in milliseconds.
         let sem = DispatchSemaphore(value: 0)
-        Task.detached { await MetadataService.shared.flush(); sem.signal() }
+        let sendHistory = WatchSync.shared.flush()
+        Task.detached {
+            async let sent: Void = sendHistory()
+            await MetadataService.shared.flush()
+            await sent
+            sem.signal()
+        }
         _ = sem.wait(timeout: .now() + 2)
     }
 }

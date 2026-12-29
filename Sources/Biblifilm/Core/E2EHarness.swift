@@ -48,6 +48,9 @@ enum E2EHarness {
         for key in ["audioTrackByTitle", "subtitleTrackByTitle"] {
             UserDefaults.standard.removeObject(forKey: key)
         }
+        // The tests play samples over and over: their history stays out of the account they borrow,
+        // unless the scenario is about sharing it (BIBLIFILM_E2E_SYNC).
+        UserDefaults.standard.set(env["BIBLIFILM_E2E_SYNC"] != nil, forKey: WatchSync.enabledKey)
         MediaServer.breakDirect = env["BIBLIFILM_E2E_BREAK_DIRECT"] != nil
         // BIBLIFILM_E2E_QUALITY=bitrate: the server's quality (0, the default, is the file itself).
         if let quality = env["BIBLIFILM_E2E_QUALITY"].flatMap(Int.init) {
@@ -68,6 +71,9 @@ enum E2EHarness {
             }
             // Let SwiftUI put the window up first, as a click would.
             try? await Task.sleep(nanoseconds: 1_000_000_000)
+            if env["BIBLIFILM_E2E_SYNC"] != nil {
+                WatchSync.shared.libraryChanged(paths: items.map(\.id))
+            }
             PlayerModel.shared.open(first, following: Array(items.dropFirst()))
         }
         writeState()
@@ -79,6 +85,7 @@ enum E2EHarness {
         switch parts.first {
         case "next":        player.skipToNext()
         case "close":       player.close()
+        case "sync": Task { await WatchSync.shared.sync() }
         case "pause":       if player.isPlaying { player.togglePlay() }
         case "toggle":      player.togglePlay()
         case "skip":        if parts.count > 1, let s = Int(parts[1]) { player.skip(s) }

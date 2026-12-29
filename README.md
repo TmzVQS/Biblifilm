@@ -19,9 +19,20 @@ Biblifilm existe aussi pour Windows et pour Linux : des applications natives en 
 - **Windows 10 ou 11 (64 bits)** : téléchargez `Biblifilm-<version>-windows-x64.zip`, décompressez-le où vous voulez et lancez `Biblifilm.exe`. Rien à installer. Au premier lancement, SmartScreen peut bloquer l'app (elle n'est pas signée) : **Informations complémentaires** → **Exécuter quand même**. La vidéo est lue dans la fenêtre par **libVLC**, comme sur Mac avec VLCKit : VLC est inclus dans le zip, rien à installer. Le code est sur la branche [`windows`](https://github.com/TmzVQS/Biblifilm/tree/windows/windows).
 - **Linux x86_64** : téléchargez `Biblifilm-<version>-linux-x86_64.AppImage`, rendez-le exécutable (`chmod +x`) et lancez-le. La vidéo est lue dans la fenêtre par libmpv, inclus dans l'AppImage. Le code est sur la branche [`linux`](https://github.com/TmzVQS/Biblifilm/tree/linux/linux).
 
-## iPad
+## iPad et iPhone
 
-Biblifilm existe aussi pour **iPad** (iPadOS 17+) : films sur l'iPad ou par le Wi-Fi depuis Jellyfin ou un NAS. Le fichier [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa) (non signé, à signer avec votre propre compte Apple, par exemple avec [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner)) est dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) ; le code et les captures sont sur la branche [`ipadOS`](https://github.com/TmzVQS/Biblifilm/tree/ipadOS).
+Biblifilm existe aussi pour **iPad et iPhone** (iOS / iPadOS 17+) : films sur l'appareil ou par le Wi-Fi depuis Jellyfin ou un NAS. Le fichier [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa) (non signé, à signer avec votre propre compte Apple, par exemple avec [Mac Wi-Fi Signer](https://github.com/TmzVQS/MacWiFiSigner)) est dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) ; le code et les captures sont sur la branche [`ipadOS`](https://github.com/TmzVQS/Biblifilm/tree/ipadOS).
+
+## Reprendre sur un autre appareil
+
+Les Biblifilm pour Mac, iPad et iPhone connectés au même compte **Jellyfin** (**Réglages → Serveur**)
+partagent leur historique : un épisode laissé sur un Mac se reprend au même endroit sur un autre, et les
+épisodes vus le sont partout. L'échange se fait au lancement, au retour dans l'app, à la pause et à la
+fermeture ; sans serveur, l'historique reste sur l'appareil et part au retour de la connexion. Si deux
+appareils ont avancé chacun de leur côté, le visionnage le plus récent l'emporte. Seuls les films présents
+dans une médiathèque du serveur sont concernés. Un interrupteur permet de s'en passer.
+
+Les versions Windows et Linux ne se connectent pas encore à Jellyfin.
 
 ## Build
 

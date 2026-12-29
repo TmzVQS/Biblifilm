@@ -21,7 +21,7 @@ NAME="Biblifilm"                    # nom affiché
 REPO="TmzVQS/Biblifilm"
 APP="dist/Biblifilm.app"
 ASSET="Biblifilm"                   # préfixe du zip
-BUILD="./install.sh"                # compile et installe dans /Applications
+BUILD="${BUILD:-./install.sh}"      # compile et installe dans /Applications (BUILD=./build.sh : sans installer)
 # ─────────────────────────────────────────────────────────────────────────────
 
 VERSION="${1:-}"

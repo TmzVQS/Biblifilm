@@ -561,6 +561,7 @@ final class LibraryModel: ObservableObject {
             self.missingFolders = missing
             self.retryWhileMissing()
             self.isScanning = false
+            WatchSync.shared.libraryChanged(paths: self.items.map(\.id))
             self.scanProgress = ""
             self.dropStaleSelection()
 
@@ -702,6 +703,7 @@ final class LibraryModel: ObservableObject {
             guard added > 0 || merged.count != self.items.count else { return }
 
             self.items = merged
+            WatchSync.shared.libraryChanged(paths: merged.map(\.id))
             await self.applyCachedMetadata()
             if self.settings.autoFetchMetadata { self.fetchMetadata() }
         }

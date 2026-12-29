@@ -60,6 +60,10 @@ final class WatchStore: ObservableObject {
     private let fileURL: URL
     private var saveTask: Task<Void, Never>?
 
+    /// Told of every change made on this device (path, whether it is a routine save of a playing
+    /// film), so that it can be sent to the other ones. Not of what came from them: see `apply`.
+    var onChange: ((String, Bool) -> Void)?
+
     /// `fileURL` is for the tests; the app always uses the shared store.
     init(fileURL: URL = AppSettings.supportDirectory.appendingPathComponent("watch-state.json")) {
         self.fileURL = fileURL
@@ -106,6 +110,21 @@ final class WatchStore: ObservableObject {
         records[path] = r
         publishes = true
         scheduleSave()
+        onChange?(path, routine)
+    }
+
+    /// The film stopped where the last routine save left it: nothing to write, but views and the
+    /// other devices, told of those saves only now and then, must hear of it at once.
+    func settle(path: String) {
+        guard records[path] != nil else { return }
+        objectWillChange.send()
+        onChange?(path, false)
+    }
+
+    /// Records that come from another device.
+    func apply(_ incoming: [String: WatchRecord]) {
+        records.merge(incoming) { _, new in new }
+        scheduleSave()
     }
 
     func setWatched(_ watched: Bool, for item: MediaItem) {
@@ -117,6 +136,7 @@ final class WatchStore: ObservableObject {
         r.position = watched ? r.duration : 0
         records[item.id] = r
         scheduleSave()
+        onChange?(item.id, false)
     }
 
     func setWatched(_ watched: Bool, for items: [MediaItem]) {
