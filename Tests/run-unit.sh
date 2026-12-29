@@ -13,4 +13,6 @@ for bundle in "$BIN"/*.xctest; do
     ln -sfn "$PWD/Frameworks/VLCKit.xcframework/macos-arm64_x86_64/VLCKit.framework" \
             "$bundle/Contents/Frameworks/VLCKit.framework"
 done
+# A data folder of their own: never the real history and cache.
+export BIBLIFILM_SUPPORT_DIR="${BIBLIFILM_SUPPORT_DIR:-$(mktemp -d)}"
 swift test --skip-build "$@"

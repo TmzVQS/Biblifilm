@@ -57,7 +57,10 @@ final class WatchStore: ObservableObject {
     /// redrawing the library each time. See `update`.
     private(set) var records: [String: WatchRecord] = [:] {
         willSet { if publishes { objectWillChange.send() } }
+        didSet { revision += 1 }
     }
+    /// Goes up at every change, quiet ones included, for whoever keeps a list worked out from these.
+    private(set) var revision = 0
     private var publishes = true
     private var lastQuietPublish: Date = .distantPast
 

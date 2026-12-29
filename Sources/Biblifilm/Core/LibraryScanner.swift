@@ -58,8 +58,8 @@ enum LibraryScanner {
             if options.skipSmallFiles && isVideo && size < minimumVideoBytes { continue }
 
             // The parent folder is the best hint when the filename has no show name.
-            let parent = url.deletingLastPathComponent().lastPathComponent
-            let hint = (parent == root.lastPathComponent) ? nil : parent
+            // Level 1 is the library folder itself, whose name says nothing of the film.
+            let hint = enumerator.level <= 1 ? nil : url.deletingLastPathComponent().lastPathComponent
             let parsed = FilenameParser.parse(url: url, folderHint: hint)
 
             items.append(MediaItem(

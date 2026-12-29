@@ -149,6 +149,8 @@ struct PlayerScreen: View {
     private func handle(_ event: NSEvent) -> Bool {
         // Leave menu shortcuts (⌘Q, ⌘W…) alone.
         guard !event.modifierFlags.contains(.command) else { return false }
+        // What is typed in another window -- a "b" or a space in the settings -- is not for the film.
+        guard event.window == nil || event.window === playerWindow || openMenu != nil else { return false }
 
         switch event.keyCode {
         case 49:                                    // space
@@ -166,6 +168,7 @@ struct PlayerScreen: View {
             if openMenu != nil { openMenu = nil; showControls() }
             else if isWindowFullScreen { toggleFullScreen() }
             else { player.close() }
+        case 36, 76: break                          // ↩: "Lire" in the menu would start the film over
         default:  return false
         }
         return true

@@ -406,7 +406,7 @@ struct TMDBProvider: MetadataProvider {
     /// search so a manually chosen series can be resolved the same way.
     private func tvMetadata(showID: Int, parsed: ParsedName, language: String,
                             fallback: TVResult?) async throws -> MediaMetadata? {
-        let detail = try? await get(TVDetail.self, "/tv/\(showID)", ["language": language])
+        let detail = try await HTTP.ifExists { try await get(TVDetail.self, "/tv/\(showID)", ["language": language]) }
         guard detail != nil || fallback != nil else { return nil }
 
         let seriesTitle = detail?.name ?? fallback?.name ?? fallback?.original_name
@@ -431,8 +431,10 @@ struct TMDBProvider: MetadataProvider {
                 posterURL: poster, stillURL: nil, source: name)
         }
 
-        let ep = try? await get(EpisodeDetail.self,
-                                "/tv/\(showID)/season/\(s)/episode/\(e)", ["language": language])
+        let ep = try await HTTP.ifExists {
+            try await get(EpisodeDetail.self,
+                          "/tv/\(showID)/season/\(s)/episode/\(e)", ["language": language])
+        }
 
         return MediaMetadata(
             seriesTitle: seriesTitle,

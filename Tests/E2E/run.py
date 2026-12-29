@@ -729,7 +729,42 @@ def shared_history():
     check(abs(kept - 2000) < 8, f"quitting a paused film took the account back to {kept:.0f}s")
 
 
-SCENARIOS = [quit_menu, quit_keyboard, quit_fullscreen, quit_paused, quit_appleevent, sigterm, force_quit,
+def pause_resume():
+    """A pause longer than the freeze delay is a pause: pressing play goes on from there, without reloading the film."""
+    support = os.path.join(WORK, "pause_resume")
+    app = App(support, [EP1])
+    try:
+        app.wait_until_time(5)
+        for _ in range(int(os.environ.get("BIBLIFILM_E2E_PAUSES", 4))):   # one in seven went wrong: 22 to be sure
+            app.send("pause")
+            before = app.wait_for(lambda s: not s.get("isPlaying"), "pause")["time"]
+            time.sleep(6.2)
+            app.send("toggle")
+            app.wait_for(lambda s: s.get("isPlaying") and s.get("time", 0) > before + 0.5, "playback to go on")
+    finally:
+        app.kill()
+    log = os.path.join(support, "stalls.log")
+    stalls = [l for l in open(log, errors="replace") if l.startswith("=====")] if os.path.exists(log) else []
+    check(not stalls, f"a pause was taken for a freeze: {stalls}")
+
+
+def next_resumes():
+    """The next episode, begun earlier and not seen, goes on from where it was left."""
+    support = os.path.join(WORK, "next_resumes")
+    os.makedirs(support, exist_ok=True)
+    with open(os.path.join(support, "watch-state.json"), "w") as f:
+        json.dump({EP2: {"position": 20, "duration": SAMPLE_SECONDS, "watched": False, "lastPlayed": 0}}, f)
+    app = App(support, [EP1, EP2])
+    try:
+        app.wait_until_time(4, EP1)
+        app.send("next")
+        state = app.wait_until_time(1, EP2)
+        check(state["time"] > 15, f"restarted at {state['time']:.1f}s instead of 20s")
+    finally:
+        app.kill()
+
+
+SCENARIOS = [pause_resume, next_resumes, quit_menu, quit_keyboard, quit_fullscreen, quit_paused, quit_appleevent, sigterm, force_quit,
              close_window, escape, resume_after_quit, next_episode, next_in_credits, end_of_file,
              next_slow_server, end_slow_server,
              rewatch_resume, scrub_preview, served, served_direct, served_fallback, served_next, served_end, shared_history]

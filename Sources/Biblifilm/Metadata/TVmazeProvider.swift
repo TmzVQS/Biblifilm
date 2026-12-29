@@ -75,7 +75,7 @@ struct TVmazeProvider: MetadataProvider {
             posterURL: show.image?.original ?? show.image?.medium,
             source: name)
 
-        if let ep = try? await episode(showID: show.id, parsed: parsed) {
+        if let ep = try await episode(showID: show.id, parsed: parsed) {
             meta.episodeTitle = ep.name
             meta.season = ep.season
             meta.episode = ep.number
@@ -129,7 +129,7 @@ struct TVmazeProvider: MetadataProvider {
         if let s = parsed.season, let e = parsed.episode {
             let url = URL(string:
                 "https://api.tvmaze.com/shows/\(showID)/episodebynumber?season=\(s)&number=\(e)")!
-            return try? await HTTP.json(Episode.self, from: url)
+            return try await HTTP.ifExists { try await HTTP.json(Episode.self, from: url) }
         }
         if let abs = parsed.absoluteEpisode {
             // TVmaze has no absolute lookup: index into the full ordered list.

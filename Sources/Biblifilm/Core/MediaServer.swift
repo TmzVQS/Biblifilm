@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Security
 
 /// Playing a film through a Jellyfin server instead of reading the file across the network.
@@ -63,7 +64,7 @@ enum MediaServer {
         if saved == 120_000_000 || saved == 0 { defaults.set(directQuality, forKey: qualityKey) }
     }
     static var userId: String? { defaults.string(forKey: userIdKey) }
-    static var isSignedIn: Bool { token != nil && defaults.string(forKey: userIdKey) != nil }
+    static var isSignedIn: Bool { defaults.string(forKey: userIdKey) != nil && token != nil }
     /// The server's films are listed in the library, beside those of the folders: no share needs
     /// to be mounted to see them. On unless turned off.
     static var showsLibrary: Bool {
@@ -99,6 +100,13 @@ enum MediaServer {
 
     // MARK: Session token, in the Keychain
 
+    /// What is kept between two questions, reached from the main thread and from the background.
+    private struct Memory: Sendable {
+        var token: String?
+        var index: (built: Date, byName: [String: [(id: String, path: String)]])?
+    }
+    private static let memory = OSAllocatedUnfairLock(initialState: Memory())
+
     private static let keychainService = "Biblifilm · serveur multimédia"
 
     #if DEBUG
@@ -114,19 +122,24 @@ enum MediaServer {
         #if DEBUG
         if isE2E || e2eToken != nil { return e2eToken }
         #endif
+        // The views ask for it at every redraw: the Keychain, a question to another process each time,
+        // is only opened once.
+        if let known = memory.withLock({ $0.token }) { return known }
         var query = baseQuery
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
         guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+              let data = out as? Data, let found = String(data: data, encoding: .utf8) else { return nil }
+        memory.withLock { $0.token = found }
+        return found
     }
 
     private static func saveToken(_ value: String?) {
         #if DEBUG
         if isE2E { e2eToken = value; return }
         #endif
+        memory.withLock { $0.token = value }
         SecItemDelete(baseQuery as CFDictionary)
         guard let value else { return }
         var item = baseQuery
@@ -511,20 +524,36 @@ enum MediaServer {
         }
     }
 
-    /// The server's view of the file at `url`, or nil when it does not have it.
-    static func stream(for url: URL) async throws -> Stream {
+    /// The server's view of the file at `url`. `size` is the file's own, 0 when it is not known.
+    static func stream(for url: URL, size: Int64 = 0) async throws -> Stream {
         guard let base = baseURL(from: address), let token,
               let userId = defaults.string(forKey: userIdKey) else {
             throw Failure(message: "Pas connecté au serveur.")
         }
-        guard let itemId = try await itemId(for: url, base: base, token: token, userId: userId) else {
+        // A server that is off is known in a few seconds, not after the long wait an answer may need:
+        // the file itself is then read. When only the server has it, it gets the time to wake up.
+        _ = try await answer(base, "System/Ping", method: "GET", body: nil, token: nil,
+                             timeout: FileManager.default.fileExists(atPath: url.path) ? 4 : 15)
+        let candidates = try await candidates(for: url, base: base, token: token, userId: userId)
+        guard !candidates.ids.isEmpty else {
             throw Failure(message: "Ce fichier n'est pas dans les bibliothèques du serveur.")
         }
-        let info = try await json(base, "Items/\(itemId)/PlaybackInfo?UserId=\(userId)",
-                                  method: "POST", body: Data("{}".utf8), token: token)
-        guard let source = (array(info, "MediaSources") ?? []).first,
-              let sourceId = string(source, "Id") else {
-            throw Failure(message: "Le serveur ne sait pas lire ce fichier.")
+        var match: (itemId: String, source: [String: Any], sourceId: String)?
+        for id in candidates.ids.prefix(6) {
+            let info = try await json(base, "Items/\(id)/PlaybackInfo?UserId=\(userId)",
+                                      method: "POST", body: Data("{}".utf8), token: token)
+            guard let source = (array(info, "MediaSources") ?? []).first,
+                  let sourceId = string(source, "Id") else {
+                throw Failure(message: "Le serveur ne sait pas lire ce fichier.")
+            }
+            let theirs = (value(source, "Size") as? NSNumber)?.int64Value ?? 0
+            if isSameFile(size: size, theirs: theirs, sameFolder: candidates.sameFolder, alone: candidates.ids.count == 1) {
+                match = (id, source, sourceId)
+                break
+            }
+        }
+        guard let (itemId, source, sourceId) = match else {
+            throw Failure(message: "Le serveur a un autre fichier du même nom.")
         }
         var audio: [Track] = [], subtitles: [Track] = []
         var external: [(index: Int, format: String)] = []
@@ -588,12 +617,26 @@ enum MediaServer {
     // MARK: Which item is this file
 
     /// Every video the server has, by file name, refreshed every few minutes.
-    nonisolated(unsafe) private static var index: (built: Date, byName: [String: [(id: String, path: String)]])?
+    private static var index: (built: Date, byName: [String: [(id: String, path: String)]])? {
+        get { memory.withLock { $0.index } }
+        set { memory.withLock { $0.index = newValue } }
+    }
 
-    private static func itemId(for url: URL, base: URL, token: String, userId: String) async throws -> String? {
-        if let match = lookup(url) { return match }
+    private static func candidates(for url: URL, base: URL, token: String,
+                                   userId: String) async throws -> (ids: [String], sameFolder: Bool) {
+        let known = lookup(url)
+        if !known.ids.isEmpty { return known }
         try await buildIndex(base: base, token: token, userId: userId)
         return lookup(url)
+    }
+
+    /// Whether a file of the server is the one here. Its name is already the same; every series may
+    /// have its "Episode 1.mkv", though, and the wrong one must not play: the size settles it, else
+    /// the folder.
+    static func isSameFile(size: Int64, theirs: Int64, sameFolder: Bool, alone: Bool) -> Bool {
+        if alone && sameFolder { return true }
+        if size > 0, theirs > 0 { return size == theirs }
+        return alone || sameFolder
     }
 
     /// Lists the server's videos ahead of time, at launch, so the first film does not wait for it.
@@ -614,10 +657,17 @@ enum MediaServer {
         index = (.now, byName)
     }
 
-    private static func lookup(_ url: URL) -> String? {
+    private static func lookup(_ url: URL) -> (ids: [String], sameFolder: Bool) {
         guard let index, Date().timeIntervalSince(index.built) < 600,
-              let candidates = index.byName[key(url.lastPathComponent)], !candidates.isEmpty else { return nil }
-        return bestCandidate(for: url.path, among: candidates)
+              let candidates = index.byName[key(url.lastPathComponent)], !candidates.isEmpty else { return ([], false) }
+        return bestCandidates(for: url.path, among: candidates)
+    }
+
+    /// Those sharing the most folders with `path`: several when nothing tells them apart.
+    static func bestCandidates(for path: String, among candidates: [(id: String, path: String)]) -> (ids: [String], sameFolder: Bool) {
+        let scored = candidates.map { (id: $0.id, common: sharedFolders(path, $0.path)) }
+        let best = scored.map(\.common).max() ?? 0
+        return (scored.filter { $0.common == best }.map(\.id), best >= 2)
     }
 
     /// The same file seen from two machines has the same name and, going up, the same folders until

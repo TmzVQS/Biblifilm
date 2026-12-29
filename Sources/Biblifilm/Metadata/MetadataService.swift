@@ -24,7 +24,9 @@ enum HTTP {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 20
         c.waitsForConnectivity = false
-        c.requestCachePolicy = .returnCacheDataElseLoad
+        // As long as the service says its answer holds, not for ever: "Rechercher à nouveau" must be
+        // able to see a page corrected since.
+        c.requestCachePolicy = .useProtocolCachePolicy
         return URLSession(configuration: c)
     }()
 
@@ -34,11 +36,25 @@ enum HTTP {
         req.setValue("Biblifilm/1.0", forHTTPHeaderField: "User-Agent")
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
 
-        let (data, response) = try await session.data(for: req)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw MetadataError.badResponse(http.statusCode)
+        var attempt = 0
+        while true {
+            let (data, response) = try await session.data(for: req)
+            guard let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) else {
+                return try JSONDecoder().decode(type, from: data)
+            }
+            // Asked too fast (TVmaze allows twenty questions every ten seconds): wait and ask again,
+            // or the end of a large library would pass for unknown.
+            guard http.statusCode == 429, attempt < 4 else { throw MetadataError.badResponse(http.statusCode) }
+            attempt += 1
+            let wait = http.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init) ?? 3
+            try await Task.sleep(nanoseconds: UInt64(min(max(wait, 0.1), 15) * 1_000_000_000))
         }
-        return try JSONDecoder().decode(type, from: data)
+    }
+
+    /// Nil when the service answers that it has no such page (an episode it does not list); any other
+    /// failure is thrown, so that half an answer is not kept for a whole one.
+    static func ifExists<T>(_ fetch: () async throws -> T) async throws -> T? {
+        do { return try await fetch() } catch MetadataError.badResponse(404) { return nil }
     }
 
     static func encode(_ s: String) -> String {
@@ -51,12 +67,24 @@ actor MetadataService {
     static let shared = MetadataService()
 
     private var cache: [String: MediaMetadata] = [:]
-    private var inFlight: [String: Task<MediaMetadata?, Error>] = [:]
+    private var inFlight: [String: Task<(MediaMetadata?, Error?), Never>] = [:]
     private let cacheURL: URL
     private var dirty = false
 
-    init() {
-        cacheURL = AppSettings.supportDirectory.appendingPathComponent("metadata-cache.json")
+    private let providers: @Sendable (MetadataSettings) -> [MetadataProvider]
+
+    static func online(_ settings: MetadataSettings) -> [MetadataProvider] {
+        var providers: [MetadataProvider] = []
+        if let key = settings.tmdbKey, !key.isEmpty { providers.append(TMDBProvider(apiKey: key)) }
+        providers.append(TVmazeProvider())
+        return providers
+    }
+
+    /// The parameters are for the tests; the app always uses the shared service.
+    init(cacheURL: URL = AppSettings.supportDirectory.appendingPathComponent("metadata-cache.json"),
+         providers: @escaping @Sendable (MetadataSettings) -> [MetadataProvider] = MetadataService.online) {
+        self.cacheURL = cacheURL
+        self.providers = providers
         if let data = try? Data(contentsOf: cacheURL),
            let decoded = try? JSONDecoder().decode([String: MediaMetadata].self, from: data) {
             cache = decoded
@@ -75,35 +103,46 @@ actor MetadataService {
         cache[key(p, language: language)]
     }
 
-    /// Look up metadata, coalescing duplicate concurrent requests.
+    /// The same for a whole library, in one go.
+    func cached(_ list: [ParsedName], language: String) -> [MediaMetadata?] {
+        list.map { cache[key($0, language: language)] }
+    }
+
+    /// Look up metadata, coalescing duplicate concurrent requests. Nil is an answer -- nobody knows
+    /// this film -- and is remembered; it throws when a service could not be asked (no network, a
+    /// failure on its side), and nothing is remembered then, so that the next launch asks again.
     func metadata(for parsed: ParsedName, settings: MetadataSettings) async throws -> MediaMetadata? {
         let k = key(parsed, language: settings.language)
         if let hit = cache[k] { return hit }
-        if let running = inFlight[k] { return try await running.value }
+        if let running = inFlight[k] {
+            let (found, failure) = await running.value
+            if found == nil, let failure { throw failure }
+            return found
+        }
 
-        let task = Task<MediaMetadata?, Error> { [settings] in
-            var providers: [MetadataProvider] = []
-            if let key = settings.tmdbKey, !key.isEmpty {
-                providers.append(TMDBProvider(apiKey: key))
-            }
-            providers.append(TVmazeProvider())
-
-            for provider in providers {
-                if Task.isCancelled { return nil }
+        let sources = providers(settings)
+        let task = Task<(MediaMetadata?, Error?), Never> {
+            var failure: Error?
+            for provider in sources {
                 do {
                     if let found = try await provider.lookup(parsed, language: settings.language) {
-                        return found
+                        return (found, failure)
                     }
                 } catch {
-                    continue   // try the next provider
+                    failure = error   // try the next provider
                 }
             }
-            return nil
+            return (nil, failure)
         }
         inFlight[k] = task
 
         defer { inFlight[k] = nil }
-        let result = try await task.value
+        let (result, failure) = await task.value
+        if let failure {
+            // The second choice's answer, for want of the first: shown, but asked again next time.
+            guard let result else { throw failure }
+            return result
+        }
 
         // Record misses too, so we don't hammer the network on every launch.
         let toStore = result ?? MediaMetadata(matched: false)

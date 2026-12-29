@@ -82,7 +82,8 @@ enum SortOrder: String, CaseIterable, Identifiable {
 @MainActor
 final class LibraryModel: ObservableObject {
 
-    @Published private(set) var items: [MediaItem] = []
+    @Published private(set) var items: [MediaItem] = [] { didSet { itemsRevision += 1 } }
+    private var itemsRevision = 0
     @Published var selection: LibrarySection = LibraryModel.savedSelection {
         didSet {
             guard selection != oldValue else { return }
@@ -146,6 +147,11 @@ final class LibraryModel: ObservableObject {
     }
 
     var hasLibrary: Bool { !settings.libraryPaths.isEmpty || MediaServer.showsLibrary }
+
+    #if DEBUG
+    /// Unit tests only: a library without a disk.
+    func replaceItems(_ new: [MediaItem]) { items = new }
+    #endif
 
     /// The films listed last time by the server: kept while it cannot be reached, as the films of a
     /// share that dropped are.
@@ -230,13 +236,65 @@ final class LibraryModel: ObservableObject {
 
     // MARK: - Derived collections
 
+    /// What the lists below are worked out from. The views read them several times per redraw (the
+    /// sidebar asks for the counts once per row), and grouping a large library takes a while: each is
+    /// computed once, and again only when what it depends on has changed.
+    private struct Stamp: Equatable {
+        var items = 0, sagas = 0, history = 0
+        var selection: LibrarySection?
+        var search = ""
+        var sort: SortOrder?
+    }
+    private var remembered: [String: (stamp: Stamp, value: Any)] = [:]
+
+    private var libraryStamp: Stamp { Stamp(items: itemsRevision, sagas: SagaOverrides.revision) }
+    private var historyStamp: Stamp {
+        var stamp = libraryStamp
+        stamp.history = WatchStore.shared.revision
+        return stamp
+    }
+    private var viewStamp: Stamp {
+        // Only "Reprendre" depends on the history.
+        var stamp = selection == .continueWatching ? historyStamp : libraryStamp
+        stamp.selection = selection
+        stamp.search = searchText
+        stamp.sort = sortOrder
+        return stamp
+    }
+
+    private func remember<T>(_ name: String, _ stamp: Stamp, _ compute: () -> T) -> T {
+        if let known = remembered[name], known.stamp == stamp, let value = known.value as? T { return value }
+        let value = compute()
+        remembered[name] = (stamp, value)
+        return value
+    }
+
+    /// The whole library as tiles, with and without sagas.
+    private var allEntries: [LibraryEntry] {
+        remember("entries", libraryStamp) { LibraryEntry.build(from: items) }
+    }
+    private var entriesWithoutSagas: [LibraryEntry] {
+        remember("plain", libraryStamp) { LibraryEntry.build(from: items, collections: false) }
+    }
+
+    private func matches(_ item: MediaItem, _ query: String) -> Bool {
+        query.isEmpty
+            || item.displayTitle.localizedCaseInsensitiveContains(query)
+            || item.groupingTitle.localizedCaseInsensitiveContains(query)
+            || item.filename.localizedCaseInsensitiveContains(query)
+    }
+
     /// Distinct series names, for the sidebar.
-    var seriesNames: [String] {
+    var seriesNames: [String] { remember("series", libraryStamp) { computeSeriesNames() } }
+
+    private func computeSeriesNames() -> [String] {
         let names = Set(items.filter { $0.kind == .episode }.map(\.groupingTitle))
         return names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    var counts: [LibrarySection: Int] {
+    var counts: [LibrarySection: Int] { remember("counts", historyStamp) { computeCounts() } }
+
+    private func computeCounts() -> [LibrarySection: Int] {
         [
             .all: items.count,
             .movies: items.filter { $0.kind == .movie }.count,
@@ -250,6 +308,7 @@ final class LibraryModel: ObservableObject {
     /// Items for the current section, search text and sort order.
     var visibleItems: [MediaItem] {
         var result: [MediaItem]
+        let query = searchText.trimmingCharacters(in: .whitespaces)
         switch selection {
         case .all:       result = items
         case .movies:    result = items.filter { $0.kind == .movie }
@@ -258,11 +317,11 @@ final class LibraryModel: ObservableObject {
         case .unmatched: result = items.filter { $0.metadata?.matched != true }
         case .recent:
             result = items.sorted { $0.modified > $1.modified }
-            return Array(result.prefix(60))
+            return result.prefix(60).filter { matches($0, query) }
         case .continueWatching:
             return continueWatchingTargets
         case .series(let name):
-            result = items.filter { $0.kind == .episode && $0.groupingTitle == name }
+            result = items.filter { $0.kind == .episode && $0.groupingTitle == name && matches($0, query) }
             return result.sorted { lhs, rhs in
                 let l = (lhs.metadata?.season ?? lhs.parsed.season ?? 0,
                          lhs.metadata?.episode ?? lhs.parsed.episode ?? lhs.parsed.absoluteEpisode ?? 0)
@@ -272,14 +331,7 @@ final class LibraryModel: ObservableObject {
             }
         }
 
-        let query = searchText.trimmingCharacters(in: .whitespaces)
-        if !query.isEmpty {
-            result = result.filter { item in
-                item.displayTitle.localizedCaseInsensitiveContains(query)
-                || item.groupingTitle.localizedCaseInsensitiveContains(query)
-                || item.filename.localizedCaseInsensitiveContains(query)
-            }
-        }
+        if !query.isEmpty { result = result.filter { matches($0, query) } }
 
         switch sortOrder {
         case .title:
@@ -307,11 +359,15 @@ final class LibraryModel: ObservableObject {
     /// the episodes in progress, so its progress bar, "3/26 vus" and episode
     /// badge describe the season the viewer is actually working through.
     var continueWatchingEntries: [LibraryEntry] {
+        remember("continue", historyStamp) { computeContinueWatching() }
+    }
+
+    private func computeContinueWatching() -> [LibraryEntry] {
         let store = WatchStore.shared
         var dated: [(entry: LibraryEntry, lastPlayed: Date)] = []
 
         // Films of a saga are resumed one by one, as before: a saga is not a series to work through.
-        for entry in LibraryEntry.build(from: items, collections: false) {
+        for entry in entriesWithoutSagas {
             switch entry {
             case .single(let item):
                 guard store.resumePosition(for: item) != nil,
@@ -339,7 +395,9 @@ final class LibraryModel: ObservableObject {
     }
 
     /// The grid's tiles: one per film, one per season.
-    var visibleEntries: [LibraryEntry] {
+    var visibleEntries: [LibraryEntry] { remember("visible", viewStamp) { computeVisibleEntries() } }
+
+    private func computeVisibleEntries() -> [LibraryEntry] {
         // "Reprendre" keeps whole seasons and its own recency order.
         if selection == .continueWatching {
             let query = searchText.trimmingCharacters(in: .whitespaces)
@@ -349,6 +407,8 @@ final class LibraryModel: ObservableObject {
             }
         }
         var entries = LibraryEntry.build(from: visibleItems)
+        // "Ajouts récents" says its own order: the newest first, whatever the sort of the other tabs.
+        if selection == .recent { return entries.sorted { $0.latestModified > $1.latestModified } }
 
         switch sortOrder {
         case .title:
@@ -375,7 +435,7 @@ final class LibraryModel: ObservableObject {
     /// The season currently drilled into, if any.
     var openedSeason: SeasonGroup? {
         guard let id = openedSeasonID else { return nil }
-        for case .season(let group) in LibraryEntry.build(from: items) where group.id == id {
+        for case .season(let group) in allEntries where group.id == id {
             return group
         }
         return nil
@@ -503,6 +563,7 @@ final class LibraryModel: ObservableObject {
         var seen = Set<String>()
         var missing: [String] = []
         for path in paths {
+            if Task.isCancelled { break }
             guard isAvailable(path) else { missing.append(path); continue }
             let done = items.count
             let found = LibraryScanner.scan(root: URL(fileURLWithPath: path), options: options,
@@ -511,6 +572,14 @@ final class LibraryModel: ObservableObject {
         }
         items.sort { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
         return (items, missing)
+    }
+
+    /// The scan, off the main actor, that stops when the task waiting for it is cancelled: a rescan
+    /// asked for while a NAS is being read does not leave two readings running.
+    nonisolated static func scanInBackground(_ paths: [String], options: LibraryScanner.Options, priority: TaskPriority,
+                                             progress: (@Sendable (Int) -> Void)? = nil) async -> (items: [MediaItem], missing: [String]) {
+        let scan = Task.detached(priority: priority) { scanAll(paths, options: options, progress: progress) }
+        return await withTaskCancellationHandler { await scan.value } onCancel: { scan.cancel() }
     }
 
     // MARK: - Scanning
@@ -538,7 +607,19 @@ final class LibraryModel: ObservableObject {
         let paths = settings.libraryPaths
         scanTask?.cancel()
         metadataTask?.cancel()
+        isFetchingMetadata = false
+        // A refresh under way still has the old folders in mind: it must not put their films back.
+        refreshTask?.cancel()
+        refreshTask = nil
+        refreshAgain = false
         guard !paths.isEmpty || MediaServer.showsLibrary else {
+            // A scan cut short above no longer ends by itself.
+            isScanning = false
+            scanProgress = ""
+            pendingRefresh?.cancel()
+            retryTask?.cancel()
+            networkTimer?.invalidate()
+            networkTimer = nil
             items = []
             serverItemIDs = []
             missingFolders = []
@@ -566,14 +647,17 @@ final class LibraryModel: ObservableObject {
 
             await self.remountMissing(paths)
             async let fromServer = Self.serverItems(options: options)
-            let (found, missing) = await Task.detached(priority: .userInitiated) {
-                Self.scanAll(paths, options: options, progress: report)
-            }.value
+            let (found, missing) = await Self.scanInBackground(paths, options: options, priority: .userInitiated,
+                                                               progress: report)
             let server = await fromServer
-
             guard !Task.isCancelled else { return }
 
-            self.items = self.merge(server: server, into: found + self.kept(from: missing, besides: found))
+            // What is already known goes on before anything shows: no flash of raw file names, and the
+            // series remembered as the last tab is found under its real title.
+            let merged = await self.withCachedMetadata(
+                self.merge(server: server, into: found + self.kept(from: missing, besides: found)))
+            guard !Task.isCancelled else { return }
+            self.items = merged
             self.missingFolders = missing
             self.retryWhileMissing()
             self.isScanning = false
@@ -581,8 +665,6 @@ final class LibraryModel: ObservableObject {
             self.scanProgress = ""
             self.dropStaleSelection()
 
-            // Apply anything already cached, then fetch what's missing.
-            await self.applyCachedMetadata()
             if self.settings.autoFetchMetadata { self.fetchMetadata() }
             self.startWatching()
             await self.fillCollections()
@@ -666,7 +748,8 @@ final class LibraryModel: ObservableObject {
     }
 
     func updateWatching() {
-        if settings.watchFolder { startWatching() } else { watcher.stop() }
+        // Stops the watch and the timer first; starts them again only if the setting is on.
+        startWatching()
     }
 
     /// Coalesce a burst of filesystem events into one refresh.
@@ -684,18 +767,25 @@ final class LibraryModel: ObservableObject {
     func refreshIncrementally() {
         let paths = settings.libraryPaths
         guard !paths.isEmpty || MediaServer.showsLibrary, !isScanning else { return }
+        // One at a time: a NAS can take longer to read than the time between two requests.
+        guard refreshTask == nil else { refreshAgain = true; return }
         let options = LibraryScanner.Options(
             includeAudio: settings.includeAudio,
             skipSmallFiles: settings.skipSmallFiles)
 
-        Task { [weak self] in
+        refreshTask = Task { [weak self] in
             guard let self else { return }
+            // Cancelled, the place is already someone else's.
+            defer {
+                if !Task.isCancelled {
+                    self.refreshTask = nil
+                    if self.refreshAgain { self.refreshAgain = false; self.scheduleRefresh() }
+                }
+            }
             // A share that dropped (the Mac asleep, the Wi-Fi gone a moment) is mounted again quietly.
             await self.remountMissing(paths)
             async let fromServer = Self.serverItems(options: options)
-            var (found, missing) = await Task.detached(priority: .utility) {
-                Self.scanAll(paths, options: options)
-            }.value
+            var (found, missing) = await Self.scanInBackground(paths, options: options, priority: .utility)
             let server = await fromServer
             guard !Task.isCancelled else { return }
             if missing != self.missingFolders { self.missingFolders = missing }
@@ -705,8 +795,11 @@ final class LibraryModel: ObservableObject {
             let previous = Dictionary(self.items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             var merged: [MediaItem] = []
             var added = 0
+            var changed = false
             for var item in found {
                 if let old = previous[item.id] {
+                    // A file still being copied when first seen, or replaced since.
+                    if old.fileSize != item.fileSize { changed = true }
                     item.metadata = old.metadata
                     item.lookupFailed = old.lookupFailed
                 } else {
@@ -716,7 +809,7 @@ final class LibraryModel: ObservableObject {
             }
 
             // Nothing actually changed: leave the view alone.
-            guard added > 0 || merged.count != self.items.count else { return }
+            guard added > 0 || changed || merged.count != self.items.count else { return }
 
             self.items = merged
             WatchSync.shared.libraryChanged(paths: merged.map(\.id))
@@ -724,6 +817,9 @@ final class LibraryModel: ObservableObject {
             if self.settings.autoFetchMetadata { self.fetchMetadata() }
         }
     }
+
+    private var refreshTask: Task<Void, Never>?
+    private var refreshAgain = false
 
     /// Re-run only the lookups that previously found nothing.
     func retryUnmatched() {
@@ -749,14 +845,27 @@ final class LibraryModel: ObservableObject {
     }
 
     private func applyCachedMetadata() async {
-        let language = settings.preferredLanguage
+        // By id: the list may have changed meanwhile, and must not go back to what it was.
+        let known = Dictionary(await withCachedMetadata(items).map { ($0.id, $0.metadata) }, uniquingKeysWith: { a, _ in a })
         var updated = items
         for index in updated.indices {
-            if let hit = await MetadataService.shared.cached(updated[index].parsed, language: language) {
-                updated[index].metadata = hit
-            }
+            if let hit = known[updated[index].id] ?? nil { updated[index].metadata = hit }
         }
-        items = updated
+        if updated != items { items = updated }
+    }
+
+    private func withCachedMetadata(_ list: [MediaItem]) async -> [MediaItem] {
+        let hits = await MetadataService.shared.cached(list.map(\.parsed), language: settings.preferredLanguage)
+        var list = list
+        for (index, hit) in hits.enumerated() where hit != nil { list[index].metadata = hit }
+        return list
+    }
+
+    /// Files the answer for one film, wherever it is in the list by now.
+    private func setMetadata(_ meta: MediaMetadata?, failed: Bool, for id: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].metadata = meta
+        items[index].lookupFailed = failed
     }
 
     // MARK: - Metadata
@@ -770,11 +879,10 @@ final class LibraryModel: ObservableObject {
             tmdbKey: settings.hasTMDBKey ? settings.tmdbAPIKey : nil,
             language: language)
 
-        let targets = items.enumerated().filter { _, item in
-            force || item.metadata == nil
-        }.map { ($0.offset, $0.element.parsed) }
+        // By id, not by place in the list: films come and go while the answers arrive.
+        let targets = items.filter { force || $0.metadata == nil }.map { ($0.id, $0.parsed) }
 
-        guard !targets.isEmpty else { return }
+        guard !targets.isEmpty else { isFetchingMetadata = false; return }
 
         isFetchingMetadata = true
         metadataProgress = 0
@@ -787,31 +895,24 @@ final class LibraryModel: ObservableObject {
             var done = 0.0
 
             // Small concurrency window: fast, but polite to the APIs.
-            await withTaskGroup(of: (Int, MediaMetadata?).self) { group in
+            await withTaskGroup(of: (String, MediaMetadata?).self) { group in
                 var iterator = targets.makeIterator()
                 let maxConcurrent = 4
 
-                func addNext(_ group: inout TaskGroup<(Int, MediaMetadata?)>) {
-                    guard let (index, parsed) = iterator.next() else { return }
+                func addNext(_ group: inout TaskGroup<(String, MediaMetadata?)>) {
+                    guard let (id, parsed) = iterator.next() else { return }
                     group.addTask {
                         let meta = try? await MetadataService.shared.metadata(
                             for: parsed, settings: snapshot)
-                        return (index, meta)
+                        return (id, meta)
                     }
                 }
 
                 for _ in 0..<maxConcurrent { addNext(&group) }
 
-                while let (index, meta) = await group.next() {
+                while let (id, meta) = await group.next() {
                     if Task.isCancelled { break }
-                    if index < self.items.count {
-                        if let meta {
-                            self.items[index].metadata = meta
-                        } else {
-                            self.items[index].metadata = MediaMetadata(matched: false)
-                            self.items[index].lookupFailed = true
-                        }
-                    }
+                    self.setMetadata(meta ?? MediaMetadata(matched: false), failed: meta == nil, for: id)
                     done += 1
                     self.metadataProgress = done / total
 
@@ -824,6 +925,8 @@ final class LibraryModel: ObservableObject {
             }
 
             await MetadataService.shared.flush()
+            // Replaced by a newer search: the progress shown is that one's.
+            guard !Task.isCancelled else { return }
             self.isFetchingMetadata = false
             self.metadataProgress = 0
         }
@@ -855,6 +958,7 @@ final class LibraryModel: ObservableObject {
         let query = searchName(for: item, overrideTitle: overrideTitle)
         let snapshot = metadataSnapshot()
         let original = item.parsed
+        let before = items[index].metadata
 
         items[index].metadata = nil
         items[index].lookupFailed = false
@@ -864,14 +968,19 @@ final class LibraryModel: ObservableObject {
             // answer comes straight back.
             await MetadataService.shared.forget(original, language: snapshot.language)
             await MetadataService.shared.forget(query, language: snapshot.language)
-            let meta = try? await MetadataService.shared.metadata(for: query, settings: snapshot)
+            let meta: MediaMetadata?
+            do { meta = try await MetadataService.shared.metadata(for: query, settings: snapshot) } catch {
+                // Nobody answered: what was known stays, rather than being lost to a network failure.
+                if let before { await MetadataService.shared.store(before, for: original, language: snapshot.language) }
+                self?.setMetadata(before ?? MediaMetadata(matched: false), failed: before == nil, for: item.id)
+                self?.errorMessage = "La recherche n'a pas abouti : \(error.localizedDescription)"
+                return
+            }
             // File the answer under the item's own key, not the typed title's,
             // so it is still there after a relaunch.
             await MetadataService.shared.store(meta ?? MediaMetadata(matched: false),
                                                for: original, language: snapshot.language)
-            guard let self, index < self.items.count else { return }
-            self.items[index].metadata = meta ?? MediaMetadata(matched: false)
-            self.items[index].lookupFailed = (meta == nil)
+            self?.setMetadata(meta ?? MediaMetadata(matched: false), failed: meta == nil, for: item.id)
             await MetadataService.shared.flush()
         }
     }
@@ -937,7 +1046,7 @@ final class LibraryModel: ObservableObject {
     /// The episodes that come after `item` in its own season.
     private func followers(of item: MediaItem) -> [MediaItem] {
         guard item.kind == .episode else { return [] }
-        for case .season(let group) in LibraryEntry.build(from: items)
+        for case .season(let group) in allEntries
         where group.episodes.contains(where: { $0.id == item.id }) {
             guard let index = group.episodes.firstIndex(where: { $0.id == item.id }) else { break }
             return Array(group.episodes[(index + 1)...])
