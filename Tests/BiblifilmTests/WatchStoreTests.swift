@@ -48,6 +48,24 @@ struct WatchStoreTests {
         #expect(store.isWatched(film), "past 92 % counts as seen")
     }
 
+    @Test func aSeasonMarkedUnseenLeavesResume() {
+        let (store, _) = makeStore()
+        let group = season(4)
+        store.setWatched(true, for: group.episodes[0])
+        store.update(path: group.episodes[1].id, position: 300, duration: 1500)
+        #expect(store.isSeasonInProgress(group))
+        store.setWatched(false, for: group.episodes)
+        #expect(!store.isSeasonInProgress(group))
+        #expect(store.lastPlayed(in: group) == nil)
+        // One episode seen again: the season is back, at the one after it.
+        store.setWatched(true, for: group.episodes[2])
+        #expect(store.isSeasonInProgress(group))
+        #expect(store.nextEpisode(in: group)?.id == group.episodes[3].id)
+        // Unseen again last: that click does not decide where to resume.
+        store.setWatched(false, for: group.episodes[0])
+        #expect(store.nextEpisode(in: group)?.id == group.episodes[3].id)
+    }
+
     @Test func markingSeenClearsTheResumePoint() {
         let (store, _) = makeStore()
         let ep = makeItem("Show.S01E16.mkv")

@@ -35,6 +35,10 @@ struct WatchRecord: Codable, Hashable {
             && progress < Self.completionThreshold
     }
 
+    /// Seen, or begun. An episode put back to unseen keeps its record -- its date tells the other
+    /// devices of the change -- but it is no longer a viewing.
+    var isStarted: Bool { watched || position > 0 }
+
     var formattedPosition: String {
         let total = Int(position)
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
@@ -175,7 +179,7 @@ final class WatchStore: ObservableObject {
     func nextEpisode(in group: SeasonGroup) -> MediaItem? {
         let episodes = group.episodes
         let touched = episodes.indices.compactMap { index in
-            records[episodes[index].id].map { (index, $0.lastPlayed) }
+            records[episodes[index].id].flatMap { $0.isStarted ? (index, $0.lastPlayed) : nil }
         }
         if let last = touched.max(by: { $0.1 < $1.1 })?.0 {
             if resumePosition(for: episodes[last]) != nil { return episodes[last] }
@@ -184,10 +188,11 @@ final class WatchStore: ObservableObject {
         return episodes.first { !isWatched($0) }
     }
 
-    /// When the viewer last touched any episode of the season, nil if never.
-    /// Doubles as "has this season been started?".
+    /// When the viewer last watched any episode of the season, nil if never.
+    /// Doubles as "has this season been started?" -- which marking it unseen undoes: the date of
+    /// that click used to bring the season to the front of "Reprendre" instead.
     func lastPlayed(in group: SeasonGroup) -> Date? {
-        group.episodes.compactMap { records[$0.id]?.lastPlayed }.max()
+        group.episodes.compactMap { records[$0.id] }.filter(\.isStarted).map(\.lastPlayed).max()
     }
 
     /// A season begun but not finished. It belongs under "Reprendre" even when
