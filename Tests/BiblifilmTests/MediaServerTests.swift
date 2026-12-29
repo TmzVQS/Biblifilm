@@ -12,6 +12,42 @@ final class MediaServerTests: XCTestCase {
         XCTAssertEqual(MediaServer.string(["AccessToken": "b"], "AccessToken"), "b")
     }
 
+    func testTheNetworkAroundThisMac() {
+        XCTAssertEqual(MediaServer.baseURL(from: "127.0.0.1:8096")?.absoluteString, "http://127.0.0.1:8096")
+        let around = MediaServer.subnet(around: "192.168.1.52")
+        XCTAssertEqual(around.count, 253)
+        XCTAssertTrue(around.contains("192.168.1.67"))
+        XCTAssertFalse(around.contains("192.168.1.52"))
+        XCTAssertEqual(MediaServer.subnet(around: "fe80::1"), [])
+    }
+
+    /// On a network with a Jellyfin: BIBLIFILM_JELLYFIN_EXPECTED="http://adresse:8096". Asks for nothing but its name.
+    func testFindsTheServersOfTheNetwork() async throws {
+        guard let expected = ProcessInfo.processInfo.environment["BIBLIFILM_JELLYFIN_EXPECTED"] else { throw XCTSkip("pas de serveur") }
+        let start = Date()
+        let found = await MediaServer.guessAddresses(libraryPaths: [])
+        print("FOUND", found, Date().timeIntervalSince(start))
+        XCTAssertEqual(found, [expected])
+        // One that keeps silent is found by its port alone.
+        let silent = await MediaServer.answering(MediaServer.localAddresses().flatMap(MediaServer.subnet).map { "http://\($0):8096" }, timeout: 1.5)
+        print("SWEEP", silent, Date().timeIntervalSince(start))
+        XCTAssertEqual(silent, [expected])
+    }
+
+    /// A server on this very Mac that only listens on one of its addresses is reached by the other:
+    /// BIBLIFILM_JELLYFIN_HERE="adresse tapée". The server must refuse the password -- a session opened
+    /// here would replace the real one in the Keychain.
+    func testAServerOnThisMac() async throws {
+        guard let typed = ProcessInfo.processInfo.environment["BIBLIFILM_JELLYFIN_HERE"] else { throw XCTSkip("pas de serveur") }
+        print("HERE", await MediaServer.guessAddresses(libraryPaths: []))
+        do {
+            try await MediaServer.signIn(address: typed, user: "personne", password: "mauvais")
+            XCTFail("a wrong password must be refused")
+        } catch {
+            XCTAssertEqual(error.localizedDescription, "Nom d'utilisateur ou mot de passe incorrect.")
+        }
+    }
+
     /// The same file, mounted on the Air and stored on the Mac mini.
     func testTheSameFileIsFoundFromAnotherMac() {
         let candidates = [

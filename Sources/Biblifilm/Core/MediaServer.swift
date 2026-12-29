@@ -163,8 +163,17 @@ enum MediaServer {
     /// Signs in and keeps the session. Returns the server's name.
     @discardableResult
     static func signIn(address typed: String, user: String, password: String) async throws -> String {
-        guard let base = baseURL(from: typed) else { throw Failure(message: "Adresse du serveur invalide.") }
-        let info = try? await json(base, "System/Info/Public", token: nil)
+        guard var base = baseURL(from: typed) else { throw Failure(message: "Adresse du serveur invalide.") }
+        var info = try? await json(base, "System/Info/Public", token: nil)
+        // "This Mac", but its server listens only on its network address -- or the other way round.
+        if info == nil, let host = base.host, ["127.0.0.1", "localhost"].contains(host) || localAddresses().contains(host) {
+            let port = base.port ?? 8096
+            let others = (["127.0.0.1"] + localAddresses()).filter { $0 != host }.map { "http://\($0):\(port)" }
+            if let other = await answering(others, timeout: 3).first.flatMap(baseURL(from:)) {
+                base = other
+                info = try? await json(base, "System/Info/Public", token: nil)
+            }
+        }
         let body = try JSONSerialization.data(withJSONObject: ["Username": user, "Pw": password])
         let answer: [String: Any]
         do {
@@ -300,22 +309,82 @@ enum MediaServer {
 
     // MARK: Finding the server
 
-    /// Where a server probably is: Jellyfin's own discovery on the local network first, then the
-    /// machine the library's network folders come from (the NAS usually runs the server too).
+    /// The Jellyfin servers within reach, each once, as addresses that answered: this Mac first (its own
+    /// server never hears it call the network), then those that answer on the local network, and the
+    /// machines the library's folders come from. If none does, every address of the network is tried on
+    /// Jellyfin's usual port, for a server that keeps silent.
     static func guessAddresses(libraryPaths: [String]) async -> [String] {
-        var found = await discover()
+        let mine = localAddresses()
+        let neighbours = mine.flatMap { subnet(around: $0) }
+        var candidates = (["127.0.0.1"] + mine).map { "http://\($0):8096" }
+        candidates += await discover(among: neighbours)
         for path in libraryPaths {
             let url = URL(fileURLWithPath: path)
             guard let remount = try? url.resourceValues(forKeys: [.volumeURLForRemountingKey]).volumeURLForRemounting,
                   let host = remount.host, !host.isEmpty else { continue }
-            let address = "http://\(host):8096"
-            if !found.contains(address) { found.append(address) }
+            candidates.append("http://\(host):8096")
         }
-        return found
+        let found = await answering(candidates, timeout: 3)
+        return found.isEmpty ? await answering(neighbours.map { "http://\($0):8096" }, timeout: 1.5) : found
     }
 
-    /// Jellyfin answers "Who is JellyfinServer?" on UDP 7359 with its address.
-    private static func discover() async -> [String] {
+    /// Those of `addresses` where a Jellyfin answers, in the same order; a server that has several
+    /// addresses is kept once, under the first.
+    static func answering(_ addresses: [String], timeout: TimeInterval) async -> [String] {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = timeout
+        configuration.timeoutIntervalForResource = timeout
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        var ids: [Int: String] = [:]
+        await withTaskGroup(of: (Int, String?).self) { group in
+            var waiting = addresses.enumerated().makeIterator()
+            func next() {
+                guard let (position, address) = waiting.next() else { return }
+                group.addTask {
+                    guard let url = URL(string: address + "/System/Info/Public"),
+                          let (data, response) = try? await session.data(from: url),
+                          (response as? HTTPURLResponse)?.statusCode == 200,
+                          let info = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          string(info, "ServerName") != nil || string(info, "ProductName") != nil else { return (position, nil) }
+                    return (position, string(info, "Id"))
+                }
+            }
+            for _ in 0..<64 { next() }
+            while let (position, id) = await group.next() {
+                if let id { ids[position] = id }
+                next()
+            }
+        }
+        var seen = Set<String>()
+        return ids.keys.sorted().filter { seen.insert(ids[$0]!).inserted }.map { addresses[$0] }
+    }
+
+    /// This Mac's own IPv4 addresses, by cable and Wi-Fi.
+    static func localAddresses() -> [String] {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return [] }
+        defer { freeifaddrs(list) }
+        return sequence(first: first, next: { $0.pointee.ifa_next }).compactMap { cursor in
+            let entry = cursor.pointee
+            guard let address = entry.ifa_addr, address.pointee.sa_family == UInt8(AF_INET),
+                  entry.ifa_flags & UInt32(IFF_UP) != 0, String(cString: entry.ifa_name).hasPrefix("en") else { return nil }
+            return address.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { String(cString: inet_ntoa($0.pointee.sin_addr)) }
+        }.filter { !$0.hasPrefix("169.254.") }
+    }
+
+    /// The 253 other addresses a home network can hold around this one.
+    static func subnet(around address: String) -> [String] {
+        let parts = address.split(separator: ".")
+        guard parts.count == 4 else { return [] }
+        let prefix = parts.prefix(3).joined(separator: ".")
+        return (1...254).map { "\(prefix).\($0)" }.filter { $0 != address }
+    }
+
+    /// Jellyfin answers "Who is JellyfinServer?" on UDP 7359 with its address. Asked of the whole
+    /// network at once, as its own apps do, and of each address in turn: many routers, and macOS
+    /// itself, keep the first kind of call from arriving.
+    private static func discover(among hosts: [String]) async -> [String] {
         await Task.detached { () -> [String] in
             let sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
             guard sock >= 0 else { return [] }
@@ -324,25 +393,35 @@ enum MediaServer {
             setsockopt(sock, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
             var timeout = timeval(tv_sec: 0, tv_usec: 300_000)
             setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-            var target = sockaddr_in()
-            target.sin_family = sa_family_t(AF_INET)
-            target.sin_port = UInt16(7359).bigEndian
-            target.sin_addr.s_addr = INADDR_BROADCAST
             let message = Array("Who is JellyfinServer?".utf8)
-            _ = withUnsafePointer(to: &target) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    sendto(sock, message, message.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            for host in ["255.255.255.255"] + hosts {
+                var target = sockaddr_in()
+                target.sin_family = sa_family_t(AF_INET)
+                target.sin_port = UInt16(7359).bigEndian
+                inet_pton(AF_INET, host, &target.sin_addr)
+                _ = withUnsafePointer(to: &target) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        sendto(sock, message, message.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
                 }
+                usleep(1_000)   // not all at once: the system drops what it cannot queue
             }
             var found: [String] = []
             let deadline = Date().addingTimeInterval(1.5)
             var buffer = [UInt8](repeating: 0, count: 2048)
             while Date() < deadline {
-                let count = recv(sock, &buffer, buffer.count, 0)
+                var sender = sockaddr_in()
+                var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+                let count = withUnsafeMutablePointer(to: &sender) {
+                    $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { recvfrom(sock, &buffer, buffer.count, 0, $0, &length) }
+                }
                 guard count > 0,
                       let object = try? JSONSerialization.jsonObject(with: Data(buffer[0..<count])) as? [String: Any],
                       let address = string(object, "Address") else { continue }
-                if !found.contains(address) { found.append(address) }
+                // Where it says it is, then where the answer came from: in a container, it knows only
+                // an address of its own.
+                for candidate in [address, "http://\(String(cString: inet_ntoa(sender.sin_addr))):8096"]
+                where !found.contains(candidate) { found.append(candidate) }
             }
             return found
         }.value
@@ -588,7 +667,8 @@ enum MediaServer {
         do {
             (data, response) = try await URLSession.shared.data(for: makeRequest(base, path, method: method, body: body, token: token))
         } catch {
-            throw Failure(message: "Serveur injoignable (\(base.host ?? base.absoluteString)).")
+            let place = base.host.map { host in base.port.map { "\(host):\($0)" } ?? host } ?? base.absoluteString
+            throw Failure(message: "Serveur injoignable (\(place)) : \(error.localizedDescription)")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw Failure(message: "Le serveur a refusé (\(status)).") }

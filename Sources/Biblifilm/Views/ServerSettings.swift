@@ -108,10 +108,15 @@ struct ServerSettings: View {
 
     private func search() async {
         working = true
+        message = "Recherche…"
         found = await MediaServer.guessAddresses(libraryPaths: libraryPaths)
         working = false
-        if let first = found.first { address = first; message = nil }
-        else { message = "Aucun serveur trouvé tout seul : tapez son adresse (nom du Mac, ex. mac-mini.local)." }
+        if let first = found.first {
+            address = first
+            message = found.count == 1 ? "Serveur trouvé." : "\(found.count) serveurs trouvés : choisissez le vôtre."
+        } else {
+            message = "Aucun serveur trouvé. Vérifiez que Jellyfin est lancé et que Biblifilm est autorisé dans Réglages Système → Confidentialité et sécurité → Réseau local, ou tapez l'adresse du serveur."
+        }
     }
 
     private func signIn() async {
