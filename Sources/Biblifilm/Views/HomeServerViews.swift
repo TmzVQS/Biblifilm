@@ -32,7 +32,7 @@ struct HomeServerSheet: View {
                 Image(systemName: "house.and.flag.fill").font(.system(size: 26)).foregroundStyle(Theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(finished ? "Votre serveur est prêt" : "Créer mon serveur maison").font(.title2.weight(.bold))
-                    Text("Vos films sur tous vos appareils, et la lecture reprise de l'un à l'autre.")
+                    Text("Vos films sur tous vos appareils, à la maison et dehors.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
             }
@@ -42,7 +42,7 @@ struct HomeServerSheet: View {
             Divider()
             buttons.padding(16)
         }
-        .frame(width: 540, height: 560)
+        .frame(width: 540, height: finished ? 680 : 560)
         .interactiveDismissDisabled(server.busy)
         .task {
             await server.refresh()
@@ -147,9 +147,10 @@ struct HomeServerSheet: View {
                 LabeledContent("Adresse") { Text(server.addressForOthers ?? HomeServer.localAddress).textSelection(.enabled) }
                 LabeledContent("Utilisateur") { Text(MediaServer.user).textSelection(.enabled) }
                 LabeledContent("Mot de passe") { Text("celui que vous venez de choisir").foregroundStyle(.secondary) }
-                Text("Les appareils doivent être sur le même réseau, et ce Mac allumé et non en veille.")
+                Text("Pour cette première fois, l'appareil doit être sur le même réseau. Ce Mac doit rester allumé et ne pas se mettre en veille.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            RemoteAccessSection()
         }
         .formStyle(.grouped)
     }
