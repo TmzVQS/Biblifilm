@@ -1522,7 +1522,7 @@ final class PlayerModel: NSObject, ObservableObject {
             self.awaitingVolume = nil
             guard up else {
                 self.isBuffering = false
-                self.failure = "Le serveur ne répond plus. Vérifie le Wi-Fi et que le serveur est allumé."
+                self.failure = "Le serveur ne répond plus. Vérifie le réseau (dehors, active Tailscale) et que le serveur est allumé."
                 return
             }
             self.recoveryAttempts = 0

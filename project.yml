@@ -9,8 +9,8 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.1.3"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "8"
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
 configFiles:
@@ -50,8 +50,8 @@ targets:
         UIBackgroundModes: [audio]
         NSBonjourServices: [_smb._tcp, _nasbox._tcp]
         NSAppTransportSecurity:
+          # Seul : avec NSAllowsLocalNetworking à côté, iOS l'ignore et refuse l'adresse Tailscale du serveur.
           NSAllowsArbitraryLoads: true
-          NSAllowsLocalNetworking: true
         CFBundleLocalizations: [fr]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
