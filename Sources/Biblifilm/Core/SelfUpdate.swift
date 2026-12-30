@@ -240,15 +240,27 @@ enum SelfUpdate {
         func close() { panel.orderOut(nil) }
     }
 
+    /// Ouvre l'app « $1 » et vérifie qu'elle est là : juste après une fermeture, macOS répond parfois « ouvert » sans rien ouvrir.
+    static let reopen = "for i in 1 2 3 4 5 6 7 8 9 10; do /usr/bin/open \"$1\"; for j in 1 2 3 4 5 6; do sleep 0.5; case \"$(/bin/ps -axo command=)\" in *\"$1/Contents/MacOS/\"*) exit 0;; esac; done; done"
+
+    /// Lance un petit script qui survit à la fermeture de l'app. Dans une session à part : sinon macOS le tue
+    /// avec l'app, parfois avant qu'il ait pu la rouvrir. Les chemins passent en $1, $2… : rien n'est interprété.
+    static func detached(_ script: String, _ arguments: [String]) -> Bool {
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        defer { posix_spawnattr_destroy(&attributes) }
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        var argv = (["/bin/sh", "-c", script, "sh"] + arguments).map { strdup($0) } + [nil]
+        defer { argv.forEach { free($0) } }
+        var pid: pid_t = 0
+        return posix_spawn(&pid, "/bin/sh", nil, &attributes, &argv, environ) == 0
+    }
+
     /// Relance l'app une fois ce processus terminé.
     @MainActor
     private static func relaunch(_ app: URL) {
         let pid = ProcessInfo.processInfo.processIdentifier
-        let waiter = Process()
-        waiter.executableURL = URL(fileURLWithPath: "/bin/sh")
-        // Le chemin passe en $0 : rien n'est interprété par le shell.
-        waiter.arguments = ["-c", "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", app.path]
-        try? waiter.run()
+        _ = detached("while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; \(reopen)", [app.path])
         // Pas d'appel direct : on est ici dans une tâche du MainActor, donc à
         // l'intérieur de la file principale. Si l'app répond .terminateLater
         // (Biblijeu sauvegarde avant de partir), terminate attend dans une
