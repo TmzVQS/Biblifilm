@@ -285,6 +285,7 @@ enum TestHarness {
         ("moitie", CGSize(width: 590, height: 820)), ("deux-tiers", CGSize(width: 780, height: 820)),
         ("tiers", CGSize(width: 375, height: 820)), ("portrait-tiers", CGSize(width: 320, height: 1180)),
         ("fenetre", CGSize(width: 700, height: 520)),
+        ("telephone", CGSize(width: 402, height: 874)),
     ]
 
     @MainActor private static func captures() async {

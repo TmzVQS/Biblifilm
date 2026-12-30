@@ -112,10 +112,21 @@ enum ServerRoute {
         }) else { return }
         monitor.pathUpdateHandler = { path in
             state.withLock { $0.checked = nil; $0.generation += 1 }
-            guard path.status == .satisfied, MediaServer.isEnabled, hasRemote else { return }
-            Task { await settle() }
+            guard path.status == .satisfied, MediaServer.isEnabled else { return }
+            Task {
+                if hasRemote { await settle() }
+                // Tailscale just turned on, on the Mac with the films: the others may know.
+                if serverIsHere { await exchange(force: true) }
+            }
         }
         monitor.start(queue: .global(qos: .utility))
+        // Whatever the settings of the history: this has nothing to do with it.
+        Task {
+            while true {
+                if MediaServer.isEnabled { await exchange() }
+                try? await Task.sleep(nanoseconds: 600_000_000_000)
+            }
+        }
     }
 
     static func forget() {
@@ -134,14 +145,19 @@ enum ServerRoute {
 
     /// Leaves the server's Tailscale address in the account when the server is this Mac, else reads the
     /// one left there. A few minutes apart at least; failing is no matter, it is done again later.
-    static func exchange(force: Bool = false) async {
+    /// True when the account holds the address and this device knows it.
+    @discardableResult
+    static func exchange(force: Bool = false) async -> Bool {
+        #if DEBUG
+        if demoAddress != nil { return true }
+        #endif
         guard let base = home, let token = MediaServer.token, let userId = MediaServer.userId,
-              force || state.withLock({ Date().timeIntervalSince($0.exchanged) > 600 }) else { return }
+              force || state.withLock({ Date().timeIntervalSince($0.exchanged) > 590 }) else { return false }
         let path = "DisplayPreferences/biblifilm?userId=\(userId)&client=Biblifilm"
         guard let info = try? await MediaServer.json(base, "System/Info/Public", token: token),
               let id = MediaServer.string(info, "Id"),
               var preferences = try? await MediaServer.json(base, path, token: token),
-              MediaServer.userId == userId, home == base else { return }
+              MediaServer.userId == userId, home == base else { return false }
         defaults.set(id, forKey: serverIdKey)
         state.withLock { $0.exchanged = .now }
         let name = preferences.keys.first { $0.lowercased() == "customprefs" } ?? "CustomPrefs"
@@ -149,16 +165,17 @@ enum ServerRoute {
         let known = MediaServer.string(shared, sharedName)
         if serverIsHere {
             guard base.scheme == "http", let address = tailscaleAddress(),
-                  let mine = URL(string: "http://\(address):\(base.port ?? 8096)"), mine.absoluteString != known,
-                  await answers(mine, id: id, timeout: 3) else { return }
+                  let mine = URL(string: "http://\(address):\(base.port ?? 8096)"), await answers(mine, id: id, timeout: 3) else { return false }
+            if mine.absoluteString == known { return true }
             shared = shared.filter { $0.key.lowercased() != sharedName.lowercased() }
             shared[sharedName] = mine.absoluteString
             preferences[name] = shared
-            guard let body = try? JSONSerialization.data(withJSONObject: preferences) else { return }
-            try? await MediaServer.post(base, path, body: body, token: token)
-        } else if let known, MediaServer.baseURL(from: known) != nil, known != defaults.string(forKey: remoteKey) {
-            defaults.set(known, forKey: remoteKey)
+            guard let body = try? JSONSerialization.data(withJSONObject: preferences) else { return false }
+            return (try? await MediaServer.post(base, path, body: body, token: token)) != nil
         }
+        guard let known, MediaServer.baseURL(from: known) != nil else { return false }
+        if known != defaults.string(forKey: remoteKey) { defaults.set(known, forKey: remoteKey) }
+        return true
     }
 
     /// Whether the server runs on this Mac.
@@ -176,11 +193,16 @@ enum ServerRoute {
     }
     #if DEBUG
     nonisolated(unsafe) static var pretendsHere: Bool?
+    /// For the pictures of the README: an address that is nobody's.
+    nonisolated(unsafe) static var demoAddress: String?
     #endif
 
     /// This device's address in Tailscale: a tunnel with an address in 100.64.0.0/10.
     static func tailscaleAddress() -> String? {
-        addresses().first { $0.interface.hasPrefix("utun") && isTailscale($0.address) }?.address
+        #if DEBUG
+        if let demoAddress { return demoAddress }
+        #endif
+        return addresses().first { $0.interface.hasPrefix("utun") && isTailscale($0.address) }?.address
     }
 
     static func isTailscale(_ address: String) -> Bool {
