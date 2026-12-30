@@ -71,6 +71,8 @@ struct ServerSettings: View {
                 }
             }
 
+            if signedIn { RemoteAccessSection() }
+
             Section("Connexion au serveur Jellyfin") {
                 if signedIn {
                     LabeledContent("Connecté") {

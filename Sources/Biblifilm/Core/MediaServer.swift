@@ -198,11 +198,13 @@ enum MediaServer {
               let userId = string(dict(answer, "User") ?? [:], "Id") else {
             throw Failure(message: "Le serveur a répondu, mais sans ouvrir de session.")
         }
+        ServerRoute.forget()
         saveToken(token)
         defaults.set(base.absoluteString, forKey: addressKey)
         defaults.set(user, forKey: userKey)
         defaults.set(userId, forKey: userIdKey)
         index = nil
+        Task { await ServerRoute.exchange(force: true) }
         NotificationCenter.default.post(name: libraryChanged, object: nil)
         return info.flatMap { string($0, "ServerName") } ?? base.host ?? "Jellyfin"
     }
@@ -213,6 +215,7 @@ enum MediaServer {
             URLSession.shared.dataTask(with: request).resume()
         }
         saveToken(nil)
+        ServerRoute.forget()
         defaults.removeObject(forKey: userIdKey)
         index = nil
         NotificationCenter.default.post(name: libraryChanged, object: nil)
@@ -276,6 +279,7 @@ enum MediaServer {
         }
         let answer = try await json(base, "Users/\(userId)/Items?Recursive=true&IncludeItemTypes=Movie,Episode,Video"
                                     + "&Fields=Path&EnableImages=false&EnableUserData=true", token: token)
+        Task { await ServerRoute.exchange() }
         let dates = ServerDates()
         return (array(answer, "Items") ?? []).compactMap { item in
             guard let id = string(item, "Id"), let path = string(item, "Path") else { return nil }
@@ -471,7 +475,7 @@ enum MediaServer {
         func directURL(session: String?) -> URL? {
             let name = "stream" + (container.map { "." + ($0.split(separator: ",").first.map(String.init) ?? $0) } ?? "")
             let id = MediaServer.breakDirect ? "0000" : itemId
-            guard var parts = URLComponents(url: base.appendingPathComponent("Videos/\(id)/\(name)"),
+            guard var parts = URLComponents(url: ServerRoute.routed(base).appendingPathComponent("Videos/\(id)/\(name)"),
                                             resolvingAgainstBaseURL: false) else { return nil }
             parts.queryItems = [
                 .init(name: "static", value: "true"),
@@ -486,7 +490,7 @@ enum MediaServer {
         /// An external subtitle file, in its own format (SubRip when the server does not say).
         func subtitleURL(index: Int, format: String) -> URL? {
             guard var parts = URLComponents(
-                url: base.appendingPathComponent("Videos/\(itemId)/\(sourceId)/Subtitles/\(index)/0/Stream.\(format)"),
+                url: ServerRoute.routed(base).appendingPathComponent("Videos/\(itemId)/\(sourceId)/Subtitles/\(index)/0/Stream.\(format)"),
                 resolvingAgainstBaseURL: false) else { return nil }
             parts.queryItems = [.init(name: "api_key", value: token)]
             return parts.url
@@ -495,7 +499,7 @@ enum MediaServer {
         /// The HLS stream for the chosen tracks. A new play session each time, so a change of
         /// track starts a fresh encode instead of resuming the old one.
         func url(audio: Int?, subtitle: Int?, bitrate: Int, session: String) -> URL? {
-            guard var parts = URLComponents(url: base.appendingPathComponent("Videos/\(itemId)/master.m3u8"),
+            guard var parts = URLComponents(url: ServerRoute.routed(base).appendingPathComponent("Videos/\(itemId)/master.m3u8"),
                                             resolvingAgainstBaseURL: false) else { return nil }
             var query: [URLQueryItem] = [
                 .init(name: "MediaSourceId", value: sourceId),
@@ -641,6 +645,7 @@ enum MediaServer {
 
     /// Lists the server's videos ahead of time, at launch, so the first film does not wait for it.
     static func warmUp() {
+        ServerRoute.start()
         guard isEnabled, let base = baseURL(from: address), let token,
               let userId = defaults.string(forKey: userIdKey) else { return }
         Task.detached { try? await buildIndex(base: base, token: token, userId: userId) }
@@ -699,6 +704,7 @@ enum MediaServer {
     // MARK: HTTP and JSON
 
     private static func makeRequest(_ base: URL, _ path: String, method: String, body: Data?, token: String?) -> URLRequest {
+        let base = ServerRoute.routed(base)
         let url = URL(string: base.absoluteString + "/" + path) ?? base
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.httpMethod = method
@@ -727,15 +733,28 @@ enum MediaServer {
                          token: token, timeout: 30)
     }
 
+    /// A request whose answer does not matter.
+    static func post(_ base: URL, _ path: String, body: Data, token: String) async throws {
+        _ = try await answer(base, path, method: "POST", body: body, token: token, timeout: 15)
+    }
+
     private static func answer(_ base: URL, _ path: String, method: String, body: Data?,
-                               token: String?, timeout: TimeInterval) async throws -> Data {
+                               token: String?, timeout: TimeInterval, retried: Bool = false) async throws -> Data {
+        // Which of its two addresses answers, before the session is sent there.
+        if token != nil, !(await ServerRoute.settle()), let advice = ServerRoute.advice { throw Failure(message: advice) }
+        let used = ServerRoute.routed(base)
         let data: Data, response: URLResponse
         do {
             var request = makeRequest(base, path, method: method, body: body, token: token)
             request.timeoutInterval = timeout
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            let place = base.host.map { host in base.port.map { "\(host):\($0)" } ?? host } ?? base.absoluteString
+            // Gone from home in the middle of it: once more, by the other way.
+            if token != nil, !retried, !Task.isCancelled, ServerRoute.hasRemote,
+               await ServerRoute.settle(force: true), ServerRoute.routed(base) != used {
+                return try await answer(base, path, method: method, body: body, token: token, timeout: timeout, retried: true)
+            }
+            let place = used.host.map { host in used.port.map { "\(host):\($0)" } ?? host } ?? used.absoluteString
             throw Failure(message: "Serveur injoignable (\(place)) : \(error.localizedDescription)")
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

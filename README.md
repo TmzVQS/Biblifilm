@@ -51,11 +51,19 @@ Bon à savoir :
 - S'il y a déjà un serveur Jellyfin sur le réseau, Biblifilm le signale et propose de s'y connecter : un
   seul suffit pour toute la maison.
 - Le Mac qui sert les films doit rester allumé et ne pas se mettre en veille, et les appareils être sur le
-  même réseau.
+  même réseau, ou reliés par Tailscale (ci-dessous).
 - macOS peut demander si « Jellyfin Server » a le droit de lire vos dossiers : acceptez, sinon il ne verra
   aucun film.
 - Il faut un compte administrateur et 1,5 Go de libre. Sous Windows et Linux, Jellyfin s'installe
   depuis [son site](https://jellyfin.org/downloads/).
+
+## Hors de la maison
+
+Pour regarder ses films dehors, installez [Tailscale](https://tailscale.com/download) (gratuit) sur le Mac qui
+a les films et sur vos appareils, avec le même compte. Biblifilm fait le reste : le Mac laisse son adresse
+Tailscale dans votre compte Jellyfin, les autres Biblifilm la reçoivent, puis passent tout seuls du réseau de
+la maison à Tailscale, et inversement. Dehors, il suffit que Tailscale soit activé. Rien n'est ouvert sur
+Internet et la box ne change pas. Le bouton **Tester** est dans **Réglages → Serveur**.
 
 ## Reprendre sur un autre appareil
 
