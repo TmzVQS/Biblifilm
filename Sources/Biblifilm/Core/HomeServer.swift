@@ -47,6 +47,10 @@ final class HomeServer: ObservableObject {
     /// Videos found at the end of a setup.
     @Published private(set) var videoCount: Int?
     @Published private(set) var busy = false
+    /// Files Jellyfin left next to the films; nil until counted.
+    @Published var clutter: Int?
+    /// How far putting them away has got, 0...1.
+    @Published var tidied: Double?
 
     /// Where things go; the tests give their own, so as never to touch a real server.
     struct Places {
@@ -62,12 +66,14 @@ final class HomeServer: ObservableObject {
         var discard: ([URL]) async throws -> Void = { try await NSWorkspace.shared.recycle($0) }
     }
     private let places: Places
+    func discard(_ files: [URL]) async throws { try await places.discard(files) }
 
     nonisolated static let bundleId = "Jellyfin.Server"
     /// The Jellyfin project's Apple developer team. An app signed by anyone else is refused.
     nonisolated static let team = "6YC6EAV7ES"
     static let localAddress = "http://127.0.0.1:8096"
-    private static let base = URL(string: localAddress)!
+    /// Changed by the tests only.
+    static var base = URL(string: localAddress)!
     private static let library = "Films et séries"
     static let site = URL(string: "https://jellyfin.org/downloads/macos")!
 
@@ -165,7 +171,7 @@ final class HomeServer: ObservableObject {
         }
     }
 
-    private func run(_ work: () async throws -> Void) async {
+    func run(_ work: () async throws -> Void) async {
         guard !busy else { return }
         busy = true
         problem = nil
@@ -386,7 +392,7 @@ final class HomeServer: ObservableObject {
         }
     }
 
-    private func serverFolders() async throws -> [String] { try await libraries().flatMap(\.paths) }
+    func serverFolders() async throws -> [String] { try await libraries().flatMap(\.paths) }
 
     private func add(_ path: String) async throws {
         let existing = try await libraries()
@@ -398,7 +404,9 @@ final class HomeServer: ObservableObject {
             // "Home videos": the one kind of library that lists every file as it is. The film and series
             // kinds leave out what they do not recognise, and fold several versions into one.
             // Biblifilm finds titles and posters by itself.
-            let options: [String: Any] = ["PathInfos": [["Path": path]], "EnableRealtimeMonitor": true]
+            let options: [String: Any] = ["PathInfos": [["Path": path]], "EnableRealtimeMonitor": true,
+                                          // Its images and sheets stay with its own data, not among the films.
+                                          "SaveLocalMetadata": false, "MetadataSavers": [String]()]
             try await MediaServer.send(Self.base, "Library/VirtualFolders?name=\(Self.quoted(Self.library))&collectionType=homevideos&refreshLibrary=false",
                                        method: "POST", body: ["LibraryOptions": options], token: MediaServer.token)
         }

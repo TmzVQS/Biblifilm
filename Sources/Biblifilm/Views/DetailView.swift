@@ -136,6 +136,14 @@ struct DetailView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.regular)
+
+            Button(role: .destructive) {
+                model.askToRemove([item], title: item.playerTitle)
+            } label: {
+                Label("Supprimer…", systemImage: "trash")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
         }
     }
 

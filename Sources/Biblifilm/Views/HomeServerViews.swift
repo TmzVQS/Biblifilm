@@ -203,6 +203,7 @@ struct HomeServerSection: View {
     @ObservedObject var server = HomeServer.shared
     let create: () -> Void
     @State private var removing = false
+    @State private var tidying = false
 
     var body: some View {
         Section("Serveur de ce Mac") {
@@ -246,6 +247,7 @@ struct HomeServerSection: View {
                             Task { await server.addFolders(missing) }
                         }
                     }
+                    tidySection
                 } else {
                     Text("Connectez-vous à ce serveur ci-dessous pour gérer ses dossiers d'ici.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -267,9 +269,15 @@ struct HomeServerSection: View {
             }
         }
         .disabled(server.busy)
-        .task { await server.refresh() }
+        .task { await server.refresh(); await server.lookForClutter() }
         .onReceive(NotificationCenter.default.publisher(for: MediaServer.libraryChanged)) { _ in
             if !server.busy { Task { await server.refresh() } }
+        }
+        .confirmationDialog("Ranger les images et les fiches de Jellyfin ?", isPresented: $tidying) {
+            Button("Ranger") { Task { await server.tidy() } }
+            Button("Annuler", role: .cancel) { }
+        } message: {
+            Text("Jellyfin les gardera désormais avec ses propres données. Celles qui traînent à côté de vos films partent dans la corbeille, et il les retélécharge pour lui. Vos films, leurs sous-titres et les .nfo d'origine ne bougent pas.")
         }
         .confirmationDialog("Supprimer Jellyfin de ce Mac ?", isPresented: $removing) {
             Button("Supprimer l'app, garder les réglages") { Task { await server.remove(everything: false) } }
@@ -277,6 +285,25 @@ struct HomeServerSection: View {
             Button("Annuler", role: .cancel) { }
         } message: {
             Text("Vos films ne sont pas touchés, et Biblifilm garde votre historique. Vos autres appareils ne pourront plus lire les films de ce Mac ni se synchroniser par lui. Ce qui est supprimé va dans la corbeille.")
+        }
+    }
+
+    /// Five files per film, among the films: put away in one click.
+    @ViewBuilder private var tidySection: some View {
+        if let done = server.tidied {
+            ProgressView(value: done) { Text("Rangement…").font(.caption) }
+        } else if let count = server.clutter {
+            LabeledContent("Images et fiches de Jellyfin") {
+                if count == 0 {
+                    Label("Rangées", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    Button("Ranger…") { tidying = true }
+                }
+            }
+            if count > 0 {
+                Text("\(count) fichiers (affiches, logos, .nfo) traînent à côté de vos films.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }

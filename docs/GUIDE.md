@@ -62,6 +62,31 @@ l'historique de visionnage n'est jamais touché. Comme FSEvents ne voit pas les
 fichiers ajoutés au NAS par un autre ordinateur, les dossiers réseau sont aussi
 relus toutes les 5 minutes, et à chaque branchement de disque ou de partage.
 
+## Supprimer un film
+
+Clic droit sur une affiche ou un épisode → **Supprimer…**, ou le bouton de la fiche ; une saison entière
+se supprime depuis son menu. Biblifilm demande toujours confirmation et dit où va le fichier :
+
+- **disque de ce Mac** : à la corbeille, avec ses sous-titres, ses images et son `.nfo`. Un film seul
+  dans son dossier l'emporte ; un dossier qui contient autre chose reste ;
+- **partage réseau monté** : effacé pour de bon, un partage n'a pas de corbeille ;
+- **film du serveur** (autre Mac, iPad, iPhone, à la maison ou par Tailscale) : Jellyfin l'efface pour de
+  bon de son disque. Le compte doit en avoir le droit (un administrateur l'a).
+
+Jellyfin supprime tout le dossier d'un film qu'il y trouve seul, y compris les films des sous-dossiers.
+Biblifilm refuse ce cas, comme celui d'un film en plusieurs versions : il faut alors le supprimer sur
+l'ordinateur où il est rangé. L'historique de visionnage est gardé.
+
+## Ranger les images et les .nfo de Jellyfin
+
+Selon ses réglages, Jellyfin écrit à côté de chaque film une fiche `.nfo` et jusqu'à quatre images. Sur
+le Mac du serveur, **Réglages → Serveur → Images et fiches de Jellyfin → Ranger…** lui dit de les garder
+avec ses propres données (`SaveLocalMetadata` et `MetadataSavers` de chaque médiathèque), met à la
+corbeille celles qui existent, puis les lui fait retélécharger. Seules partent les fiches écrites par
+Jellyfin et les images qui les accompagnent : les films ne sont ni déplacés ni renommés, et les `.nfo`
+d'origine, les sous-titres et les autres images restent. Un serveur créé par Biblifilm est réglé ainsi
+dès le départ.
+
 ## Sagas
 
 Les films d'une même saga (collection TMDB : *Freddy Krueger*, *Vendredi 13*,

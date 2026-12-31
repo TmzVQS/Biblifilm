@@ -190,6 +190,12 @@ struct LibraryGridView: View {
             Button("Rechercher les infos à nouveau") {
                 for episode in group.episodes { model.refetch(episode) }
             }
+            if !group.isCollection {
+                Divider()
+                Button("Supprimer la saison…", role: .destructive) {
+                    model.askToRemove(group.episodes, title: "\(group.seriesTitle), \(group.subtitle)")
+                }
+            }
         }
     }
 
@@ -216,6 +222,8 @@ struct LibraryGridView: View {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(item.url.path, forType: .string)
         }
+        Divider()
+        Button("Supprimer…", role: .destructive) { model.askToRemove([item], title: item.playerTitle) }
     }
 }
 

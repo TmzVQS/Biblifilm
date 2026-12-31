@@ -96,6 +96,11 @@ struct SeasonDetailView: View {
                             Divider()
                             Button("Renommer ou regrouper la saga…") { model.sagaEditing = SagaEditing(saga: group) }
                             Button("Changer l'image…") { model.posterEditing = group }
+                        } else {
+                            Divider()
+                            Button("Supprimer la saison…", role: .destructive) {
+                                model.askToRemove(group.episodes, title: "\(group.seriesTitle), \(group.subtitle)")
+                            }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
@@ -146,6 +151,8 @@ struct SeasonDetailView: View {
                     }
                     Divider()
                     Button("Rechercher les infos à nouveau") { model.refetch(episode) }
+                    Divider()
+                    Button("Supprimer…", role: .destructive) { model.askToRemove([episode], title: episode.episodeRowTitle) }
                 }
                 if episode.id != group.episodes.last?.id {
                     Divider().opacity(0.28).padding(.leading, 44)

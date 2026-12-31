@@ -62,6 +62,11 @@ struct RootView: View {
             if CommandLine.arguments.contains("--connect") { model.showingConnect = true }
             if CommandLine.arguments.contains("--homeserver") { model.showingHomeServer = true }
         }
+        .confirmationDialog("Supprimer « \(model.removing?.title ?? "") » ?", isPresented: Binding(
+            get: { model.removing != nil }, set: { if !$0 { model.removing = nil } }), presenting: model.removing) { removal in
+            Button(removal.way == .trash ? "Mettre à la corbeille" : "Supprimer définitivement", role: .destructive) { model.remove(removal) }
+            Button("Annuler", role: .cancel) { }
+        } message: { Text($0.message) }
         .alert("Erreur", isPresented: Binding(
             get: { model.errorMessage != nil },
             set: { if !$0 { model.errorMessage = nil } })

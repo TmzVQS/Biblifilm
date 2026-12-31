@@ -189,7 +189,8 @@ final class LibraryModel: ObservableObject {
 
     /// Adds the server's films to those of the folders: a file found both ways is kept once.
     private func merge(server: [MediaItem]?, into found: [MediaItem]) -> [MediaItem] {
-        let server = server ?? items.filter { serverItemIDs.contains($0.id) }
+        let found = withoutRemoved(found)
+        let server = withoutRemoved(server ?? items.filter { serverItemIDs.contains($0.id) })
         guard MediaServer.showsLibrary else { serverItemIDs = []; return found }
         serverItemIDs = Set(server.map(\.id))
         var seen = Set(found.map(\.id))
@@ -1039,6 +1040,106 @@ final class LibraryModel: ObservableObject {
                 self.items[index].lookupFailed = false
             }
             await MetadataService.shared.flush()
+        }
+    }
+
+    // MARK: - Deleting
+
+    /// Where a film's file goes when it is deleted.
+    enum RemovalWay { case trash, share, server }
+
+    struct Removal: Identifiable {
+        let items: [MediaItem]
+        let title: String
+        let way: RemovalWay
+        var id: String { items.first?.id ?? "" }
+        var message: String {
+            let what = items.count == 1 ? "Le fichier part" : "Les \(items.count) fichiers partent"
+            switch way {
+            case .trash:
+                return "\(what) dans la corbeille, avec ses images et ses sous-titres. La place est libérée quand vous la videz. L'historique est gardé."
+            case .share, .server:
+                let gone = items.count == 1 ? "Le fichier est effacé" : "Les \(items.count) fichiers sont effacés"
+                return "\(gone) pour de bon du disque \(way == .server ? "du serveur" : "réseau"), avec ses images et ses sous-titres : il n'y a pas de corbeille. L'historique est gardé."
+            }
+        }
+    }
+
+    /// The deletion waiting for a confirmation.
+    @Published var removing: Removal?
+
+    func askToRemove(_ films: [MediaItem], title: String) {
+        guard !films.isEmpty else { return }
+        var ways: [RemovalWay] = []
+        for film in films {
+            guard let way = Self.removalWay(of: film.url) else {
+                errorMessage = "« \(film.displayTitle) » est introuvable : son disque n'est pas branché, ou le serveur n'est pas connecté."
+                return
+            }
+            ways.append(way)
+        }
+        removing = Removal(items: films, title: title,
+                           way: ways.contains(.server) ? .server : ways.contains(.share) ? .share : .trash)
+    }
+
+    nonisolated static func removalWay(of url: URL) -> RemovalWay? {
+        if FileManager.default.fileExists(atPath: url.path) { return PlayerModel.isRemote(url) ? .share : .trash }
+        return MediaServer.isEnabled && MediaServer.isSignedIn ? .server : nil
+    }
+
+    func remove(_ removal: Removal) {
+        let roots = settings.libraryPaths
+        Task {
+            for film in removal.items {
+                if PlayerModel.shared.current?.id == film.id { PlayerModel.shared.close() }
+                do {
+                    guard let way = Self.removalWay(of: film.url) else {
+                        throw MediaServer.Failure(message: "Le fichier est introuvable.")
+                    }
+                    // Announced as going to the Trash, it does not vanish for good instead.
+                    if removal.way == .trash, way != .trash {
+                        throw MediaServer.Failure(message: "Son disque vient d'être débranché.")
+                    }
+                    if way == .server {
+                        try await MediaServer.delete(film.url, size: film.fileSize)
+                    } else {
+                        try await Task.detached { try Self.removeFiles(of: film.url, roots: roots, toTrash: way == .trash) }.value
+                    }
+                } catch {
+                    errorMessage = "« \(film.displayTitle) » n'a pas été supprimé. \(error.localizedDescription)"
+                    break
+                }
+                removed.append((film, .now))
+                items.removeAll { $0.id == film.id }
+                if selectedItemID == film.id { selectedItemID = nil }
+            }
+            dropStaleSelection()
+        }
+    }
+
+    nonisolated static func removeFiles(of video: URL, roots: [String], toTrash: Bool) throws {
+        let targets = FilmRemoval.targets(for: video, roots: roots)
+        for (index, target) in targets.enumerated() {
+            do {
+                if toTrash { try FileManager.default.trashItem(at: target, resultingItemURL: nil) }
+                else { try FileManager.default.removeItem(at: target) }
+            } catch where index > 0 {
+                // The film itself is gone; a subtitle left behind is no failure.
+                continue
+            }
+        }
+    }
+
+    /// Films deleted a moment ago. The server takes a minute to notice, and a reading of the disk under
+    /// way may still have them: they are kept out meanwhile, unless their file is there again.
+    private var removed: [(item: MediaItem, date: Date)] = []
+
+    private func withoutRemoved(_ list: [MediaItem]) -> [MediaItem] {
+        removed.removeAll { Date().timeIntervalSince($0.date) > 600 }
+        guard !removed.isEmpty else { return list }
+        return list.filter { item in
+            !removed.contains { $0.item.id == item.id || Self.isSameFile($0.item, item) }
+                || FileManager.default.fileExists(atPath: item.url.path)
         }
     }
 
