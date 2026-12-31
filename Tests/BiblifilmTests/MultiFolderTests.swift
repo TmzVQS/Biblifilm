@@ -50,6 +50,32 @@ final class MultiFolderTests: XCTestCase {
         XCTAssertEqual(LibraryEntry.build(from: [film("A", 1980, saga: "S"), film("B", 1981, saga: "S")], collections: false).count, 2)
     }
 
+    func testAWholeSagaMovesIntoAnotherAndBack() throws {
+        UserDefaults.standard.removeObject(forKey: SagaOverrides.key)
+        defer { UserDefaults.standard.removeObject(forKey: SagaOverrides.key) }
+        func film(_ title: String, _ year: Int, saga: String) -> MediaItem {
+            let url = URL(fileURLWithPath: "/m/\(title) (\(year)).mkv")
+            var item = MediaItem(url: url, parsed: FilenameParser.parse(url: url), fileSize: 1, modified: .now)
+            item.metadata = MediaMetadata(seriesTitle: title, year: year, collectionName: saga)
+            return item
+        }
+        func sagas(_ items: [MediaItem]) -> [SeasonGroup] {
+            LibraryEntry.build(from: items).compactMap { if case .season(let g) = $0 { return g }; return nil }
+        }
+        let items = [film("Creed", 2015, saga: "Creed - Saga"), film("Creed II", 2018, saga: "Creed - Saga"),
+                     film("Rocky", 1976, saga: "Rocky - Saga"), film("Rocky II", 1979, saga: "Rocky - Saga")]
+        let creed = try XCTUnwrap(sagas(items).first { $0.seriesTitle == "Creed" })
+        let editing = SagaEditing(saga: creed)
+        XCTAssertEqual(editing.films.count, 2)
+
+        for f in editing.films { SagaOverrides.set("Rocky", for: f) }
+        XCTAssertEqual(sagas(items).map(\.seriesTitle), ["Rocky"])
+        XCTAssertEqual(sagas(items).first?.episodes.map(\.displayTitle), ["Rocky", "Rocky II", "Creed", "Creed II"])
+
+        for f in editing.films { SagaOverrides.set(nil, for: f) }
+        XCTAssertEqual(Set(sagas(items).map(\.seriesTitle)), ["Creed", "Rocky"])
+    }
+
     func testRemakeJoinsItsSagaAndHandChoicesWin() {
         UserDefaults.standard.removeObject(forKey: SagaOverrides.key)
         defer { UserDefaults.standard.removeObject(forKey: SagaOverrides.key) }

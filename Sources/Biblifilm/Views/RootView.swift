@@ -55,7 +55,7 @@ struct RootView: View {
         .tint(Theme.accent)
         .sheet(isPresented: $model.showingConnect) { ConnectSheet(model: model) }
         .sheet(isPresented: $model.showingHomeServer) { HomeServerSheet(model: model) }
-        .sheet(item: $model.sagaEditing) { item in SagaSheet(model: model, item: item) }
+        .sheet(item: $model.sagaEditing) { SagaSheet(model: model, editing: $0) }
         // `--connect` opens it at launch (screenshots, checks).
         .onAppear {
             if CommandLine.arguments.contains("--connect") { model.showingConnect = true }

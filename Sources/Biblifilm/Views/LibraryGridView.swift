@@ -181,6 +181,10 @@ struct LibraryGridView: View {
             Button("Marquer comme non vue") {
                 WatchStore.shared.setWatched(false, for: group.episodes)
             }
+            if group.isCollection {
+                Divider()
+                Button("Renommer ou regrouper la saga…") { model.sagaEditing = SagaEditing(saga: group) }
+            }
             Divider()
             Button("Rechercher les infos à nouveau") {
                 for episode in group.episodes { model.refetch(episode) }
@@ -200,7 +204,7 @@ struct LibraryGridView: View {
         }
         if item.kind == .movie {
             Divider()
-            Button("Ranger dans une saga…") { model.sagaEditing = item }
+            Button("Ranger dans une saga…") { model.sagaEditing = SagaEditing(film: item) }
         }
         Divider()
         Button("Ouvrir dans VLC") { model.openExternally(item) }

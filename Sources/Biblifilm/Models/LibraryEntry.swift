@@ -253,6 +253,23 @@ enum LibraryEntry: Identifiable, Hashable {
     }
 }
 
+/// What the "Ranger dans une saga" window is about: one film, or every film of a saga.
+struct SagaEditing: Identifiable {
+    let films: [MediaItem]
+    let title: String
+    /// The saga being moved or renamed; nil for a single film.
+    let saga: String?
+
+    init(film: MediaItem) { films = [film]; title = film.displayTitle; saga = nil }
+    init(saga group: SeasonGroup) {
+        films = group.episodes
+        title = "\(group.seriesTitle) · \(group.episodes.count) films"
+        saga = group.seriesTitle
+    }
+
+    var id: String { saga.map { "s:" + $0 } ?? "f:" + (films.first?.id ?? "") }
+}
+
 /// Sagas chosen by hand, by film (its parsed title and year), kept across launches and rescans:
 /// a saga name, or "" for "in no saga".
 enum SagaOverrides {
