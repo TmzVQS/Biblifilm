@@ -97,6 +97,12 @@ enum FilenameParser {
         #"(?<![a-zA-Z0-9])#[\s._]*(\d{1,4})(?![0-9])"#           // "#12"
     ]
 
+    /// "Star.Wars.Episode.6.Le.Retour.Du.Jedi.1983": the whole word, a plain single digit, a title,
+    /// then a year. That is a film of a saga, not the sixth episode of a series. Padded numbers
+    /// ("Episode 06") and names without a year after the title stay episodes.
+    private static let sagaFilmPattern =
+        #"(?i)[a-z0-9][\s._,:-]+[eé]pisode[\s._-]*[1-9](?![0-9])[\s._:-]+([^\s._:(-][^(]*?[a-zà-ÿ][^(]*?)[\s._-]*\(?(?<![0-9])(19\d{2}|20\d{2})(?![0-9])"#
+
     /// - Parameter folderHint: parent directory name, used as the title when the
     ///   filename alone carries none (e.g. `Kaamelott/Saison 2 Episode 5.mkv`).
     static func parse(url: URL, folderHint: String? = nil) -> ParsedName {
@@ -169,10 +175,15 @@ enum FilenameParser {
             }
         }
 
+        // A film numbered within its saga: only its own title is kept, the one it is filed under.
+        let sagaFilm = season == nil && special == nil
+            ? firstMatchRanges(in: work, pattern: sagaFilmPattern, groups: [1, 2]) : nil
+        if let sagaFilm { year = Int(sagaFilm.values[1]) }
+
         // 4. Absolute numbering, only when no S/E was found.
         var absolute: Int?
         var absRange: Range<String.Index>?
-        if season == nil, special == nil {
+        if season == nil, special == nil, sagaFilm == nil {
             for pattern in absolutePatterns {
                 if let m = firstMatchRanges(in: work, pattern: pattern, groups: [1]) {
                     let n = Int(m.values[0])
@@ -190,6 +201,8 @@ enum FilenameParser {
         var titlePart = work
         if let specialRange {
             titlePart = String(work[work.startIndex..<specialRange.lowerBound])
+        } else if let sagaFilm {
+            titlePart = sagaFilm.values[0]
         } else if let r = seRange ?? absRange {
             titlePart = String(work[work.startIndex..<r.lowerBound])
         } else if let yearRange {

@@ -41,6 +41,37 @@ struct FilenameParserTests {
         #expect(p.year == year)
     }
 
+    @Test("Film numéroté dans sa saga",
+          arguments: [
+            ("Star.Wars.Episode.6.Le.Retour.Du.Jedi.1983.TRUEFRENCH.1080p.Bluray.x264-Post.mkv", "Le Retour Du Jedi", 1983),
+            ("Star Wars - Episode 1 - La Menace fantôme (1999).mkv", "La Menace fantôme", 1999),
+            ("Star Wars Épisode 3 La Revanche des Sith 2005 MULTi 1080p.mkv", "La Revanche des Sith", 2005),
+            ("Star Wars Episode IV A New Hope (1977) MULTi 2160p.mkv", "Star Wars Episode IV A New Hope", 1977),
+          ])
+    func sagaFilm(_ file: String, _ title: String, _ year: Int) {
+        let p = parse(file)
+        #expect(p.kind == .movie)
+        #expect(p.title == title)
+        #expect(p.year == year)
+        #expect(p.absoluteEpisode == nil)
+    }
+
+    @Test("Un épisode de série reste un épisode",
+          arguments: [
+            ("Some Show Episode 6.mkv", 6),
+            ("Some Show Episode 6 The Title 1080p.mkv", 6),
+            ("Some Show Episode 6 2004 1080p.mkv", 6),
+            ("Some Show Episode 06 The Title 2004.mkv", 6),
+            ("Some Show Episode 12 The Title 2004.mkv", 12),
+            ("Some Show 2004 Episode 6 The Title.mkv", 6),
+          ])
+    func wordEpisodeStaysAnEpisode(_ file: String, _ number: Int) {
+        let p = parse(file)
+        #expect(p.kind == .episode)
+        #expect(p.absoluteEpisode == number)
+        #expect(p.title == "Some Show")
+    }
+
     @Test func absoluteNumbering() {
         let p = parse("[DragonMax] Nicky Larson - 001.mkv")
         #expect(p.kind == .episode)
