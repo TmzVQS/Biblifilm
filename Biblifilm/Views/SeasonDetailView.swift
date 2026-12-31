@@ -124,6 +124,10 @@ struct SeasonDetailView: View {
                         Button("Marquer comme non vue") {
                             WatchStore.shared.setWatched(false, for: group.episodes)
                         }
+                        if group.isCollection {
+                            Divider()
+                            Button("Renommer ou regrouper la saga…") { model.sagaEditing = SagaEditing(saga: group) }
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -167,7 +171,7 @@ struct SeasonDetailView: View {
                     }
                     if group.isCollection {
                         Divider()
-                        Button("Ranger dans une autre saga…") { model.sagaEditing = episode }
+                        Button("Ranger dans une autre saga…") { model.sagaEditing = SagaEditing(film: episode) }
                         Button("Retirer de la saga") { model.setSaga("", for: episode) }
                     }
                     Divider()

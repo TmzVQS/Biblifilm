@@ -292,8 +292,8 @@ final class LibraryModel: ObservableObject {
     @Published var showingConnect = false
     @Published private(set) var connecting: String?
     @Published var connectError: String?
-    /// The film whose saga is being chosen by hand.
-    @Published var sagaEditing: MediaItem?
+    /// The film, or the whole saga, whose place is being chosen by hand.
+    @Published var sagaEditing: SagaEditing?
 
     /// Every saga in the library, for the "Ranger dans une saga" window.
     var sagaNames: [String] {
@@ -303,8 +303,11 @@ final class LibraryModel: ObservableObject {
     }
 
     /// Puts a film in a saga ("" for none, nil for the automatic choice).
-    func setSaga(_ saga: String?, for item: MediaItem) {
-        SagaOverrides.set(saga, for: item)
+    func setSaga(_ saga: String?, for item: MediaItem) { setSaga(saga, for: [item]) }
+
+    /// The same for several films at once: a whole saga moved into another, or renamed.
+    func setSaga(_ saga: String?, for films: [MediaItem]) {
+        for film in films { SagaOverrides.set(saga, for: film) }
         objectWillChange.send()
     }
     private var networkTimer: Timer?

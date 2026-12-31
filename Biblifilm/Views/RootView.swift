@@ -55,7 +55,7 @@ struct RootView: View {
         .tint(Theme.accent)
         .sheet(isPresented: $model.showingConnect) { ConnectSheet(model: model) }
         .sheet(isPresented: $model.showingSettings) { SettingsView(model: model) }
-        .sheet(item: $model.sagaEditing) { item in SagaSheet(model: model, item: item) }
+        .sheet(item: $model.sagaEditing) { SagaSheet(model: model, editing: $0) }
         .fileImporter(isPresented: $model.showingFolderPicker, allowedContentTypes: [.folder],
                       allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { model.addPickedFolders(urls) }
