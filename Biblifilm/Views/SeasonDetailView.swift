@@ -169,6 +169,9 @@ struct SeasonDetailView: View {
                     if model.isOnIPad(episode) {
                         Divider()
                         Button("Supprimer de l'\(Appareil.nom)…", role: .destructive) { model.deleting = episode }
+                    } else if model.isOnServer(episode) {
+                        Divider()
+                        Button("Supprimer du serveur…", role: .destructive) { model.deleting = episode }
                     }
                     if group.isCollection {
                         Divider()

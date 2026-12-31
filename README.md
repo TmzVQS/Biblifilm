@@ -18,6 +18,7 @@
 - **Tout est rangé** : jaquettes et résumés TMDB, séries rangées par saison, sagas, reprise là où vous vous étiez arrêté, pistes audio et sous-titres, aperçu en glissant dans la barre de lecture.
 - **Hors de la maison** : avec [Tailscale](https://tailscale.com/download) (gratuit) activé sur l'appareil et sur le Mac qui a les films, vos films vous suivent partout. Aucune adresse à taper : elle arrive toute seule de Biblifilm sur Mac, et le passage entre la maison et l'extérieur est automatique.
 - **Reprise entre appareils** : connecté au même compte Jellyfin que Biblifilm sur Mac, l'iPad ou l'iPhone reprend films et séries là où l'autre appareil les a laissés, et inversement (Réglages › Serveur Jellyfin). Pas encore de serveur ? [Biblifilm sur Mac](../../tree/main#mon-serveur-maison) en installe un tout seul.
+- **Supprimer un film** : appui long sur l'affiche, ou bouton **Supprimer** de la fiche. Sur l'appareil, ou directement sur le disque du serveur, même hors de la maison (définitif : le serveur n'a pas de corbeille).
 - **Toutes les tailles** : plein écran, Split View, Stage Manager, portrait ou paysage.
 
 Lecteur : VLC (MobileVLCKit), qui lit à peu près tout (MKV, HEVC, AVI…).
@@ -43,7 +44,7 @@ Le fichier `.ipa` n'est **pas signé** : il ne contient aucun compte Apple. Pour
 
 L'appareil doit avoir le **mode développeur** activé (Réglages › Confidentialité et sécurité).
 
-Fichier : [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa), dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) — version 1.2.3. La version Mac, Windows et Linux est sur la branche [`main`](../../tree/main).
+Fichier : [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa), dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) — version 1.3.0. La version Mac, Windows et Linux est sur la branche [`main`](../../tree/main).
 
 ## Gestes
 

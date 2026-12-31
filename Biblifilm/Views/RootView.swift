@@ -62,17 +62,21 @@ struct RootView: View {
             if case .success(let urls) = result { model.addPickedFolders(urls) }
         }
         .confirmationDialog(
-            "Supprimer « \(model.deleting?.displayTitle ?? "") » de l'\(Appareil.nom) ?",
+            "Supprimer « \(model.deleting?.playerTitle ?? "") » \(deletingFromServer ? "du serveur" : "de l'\(Appareil.nom)") ?",
             isPresented: Binding(get: { model.deleting != nil }, set: { if !$0 { model.deleting = nil } }),
             titleVisibility: .visible
         ) {
-            Button("Supprimer le fichier", role: .destructive) {
-                if let item = model.deleting { model.deleteFromIPad(item) }
+            Button(deletingFromServer ? "Supprimer définitivement" : "Supprimer le fichier", role: .destructive) {
+                if let item = model.deleting {
+                    if model.isOnServer(item) { model.deleteFromServer(item) } else { model.deleteFromIPad(item) }
+                }
                 model.deleting = nil
             }
             Button("Annuler", role: .cancel) { model.deleting = nil }
         } message: {
-            Text("Le fichier est effacé de l'\(Appareil.nom) pour faire de la place. L'historique de visionnage est gardé.")
+            Text(deletingFromServer
+                 ? "Le fichier est effacé pour de bon du disque du serveur, avec ses images et ses sous-titres : il n'y a pas de corbeille, et le film disparaît de tous vos appareils."
+                 : "Le fichier est effacé de l'\(Appareil.nom) pour faire de la place. L'historique de visionnage est gardé.")
         }
         .onAppear {
             if CommandLine.arguments.contains("--connect") { model.showingConnect = true }
@@ -89,7 +93,10 @@ struct RootView: View {
         .task { model.rescanIfNeeded() }
     }
 
+    private var deletingFromServer: Bool { model.deleting.map(model.isOnServer) ?? false }
+
     private var subtitle: String {
+        if model.isDeletingFromServer { return "Suppression…" }
         if model.isScanning { return model.scanProgress }
         if model.isFetchingMetadata {
             return "Recherche des infos… \(Int(model.metadataProgress * 100)) %"

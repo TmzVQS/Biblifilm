@@ -746,6 +746,13 @@ enum MediaServer {
         return object
     }
 
+    /// A request whose answer may be empty, or a list.
+    @discardableResult
+    static func send(_ base: URL, _ path: String, method: String, body: [String: Any]?, token: String?) async throws -> Data {
+        try await answer(base, path, method: method, body: try body.map { try JSONSerialization.data(withJSONObject: $0) },
+                         token: token, timeout: 30)
+    }
+
     /// A request whose answer does not matter.
     static func post(_ base: URL, _ path: String, body: Data, token: String) async throws {
         _ = try await answer(base, path, method: "POST", body: body, token: token, timeout: 15)

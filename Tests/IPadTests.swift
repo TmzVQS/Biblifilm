@@ -85,4 +85,31 @@ struct DeletionTests {
     func subtitles(name: String, belongs: Bool) {
         #expect(LibraryModel.isSubtitle(name, of: "Alien") == belongs)
     }
+
+    /// Jellyfin supprime tout le dossier d'un film qu'il y trouve seul, films des sous-dossiers compris.
+    @Test("Refuse ce que le serveur emporterait avec le film")
+    func serverFolders() {
+        let all = ["/m/Films/Seul.mkv", "/m/Films/Saga/Alien.mkv", "/m/Films/Saga/Suite/Aliens.mkv", "/m/Films/Matrix/1.mkv", "/m/Films/Matrix/2.mkv"]
+        func refused(_ path: String, _ roots: [String]) -> Bool { FilmRemoval.wouldTakeOthers(path, all: all, roots: roots) }
+        #expect(refused("/m/Films/Saga/Alien.mkv", ["/m/Films"]))
+        #expect(!refused("/m/Films/Saga/Suite/Aliens.mkv", ["/m/Films"]))
+        #expect(!refused("/m/Films/Matrix/1.mkv", ["/m/Films"]))
+        #expect(!refused("/m/Films/Seul.mkv", ["/m/Films/"]))
+        #expect(refused("/m/Films/Seul.mkv", []))
+    }
+
+    /// Avec un Jellyfin jetable : TEST_RUNNER_BIBLIFILM_REMOVAL="adresse|utilisateur|mot de passe|nom du fichier".
+    @Test("Supprime du serveur, sur un serveur jetable", .enabled(if: ProcessInfo.processInfo.environment["BIBLIFILM_REMOVAL"] != nil))
+    @MainActor func realServer() async throws {
+        let spec = ProcessInfo.processInfo.environment["BIBLIFILM_REMOVAL"]!.components(separatedBy: "|")
+        try await MediaServer.signIn(address: spec[0], user: spec[1], password: spec[2])
+        UserDefaults.standard.set(true, forKey: MediaServer.enabledKey)
+        defer { MediaServer.signOut() }
+        let listed = try #require(await LibraryModel.serverItems(options: .init(includeAudio: true, skipSmallFiles: false)))
+        let film = try #require(listed.first { $0.filename == spec[3] })
+        try await MediaServer.delete(film.url, size: film.fileSize)
+        let after = try #require(await LibraryModel.serverItems(options: .init(includeAudio: true, skipSmallFiles: false)))
+        #expect(after.count == listed.count - 1)
+        #expect(!after.contains { $0.filename == spec[3] })
+    }
 }

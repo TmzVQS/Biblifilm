@@ -231,6 +231,9 @@ struct LibraryGridView: View {
         if model.isOnIPad(item) {
             Divider()
             Button("Supprimer de l'\(Appareil.nom)…", role: .destructive) { model.deleting = item }
+        } else if model.isOnServer(item) {
+            Divider()
+            Button("Supprimer du serveur…", role: .destructive) { model.deleting = item }
         }
     }
 }

@@ -19,6 +19,7 @@
 		2020C18D55999FA2C3C639F6 /* MobileVLCKit.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = AF5A9F289A63F8EC2680F2F4 /* MobileVLCKit.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		243BAA95819AFB2F74715307 /* VideoSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35A26879278357E473568512 /* VideoSurface.swift */; };
 		24AA797A0D27478539A22065 /* FilenameParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE3550447FC8C1DB0BCC7B2C /* FilenameParser.swift */; };
+		26175D5105DD048CB42A41E4 /* FilmRemoval.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7029366BA5309ECB173259E5 /* FilmRemoval.swift */; };
 		2FFB9761186EA824A0BD7748 /* MobileVLCKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = AF5A9F289A63F8EC2680F2F4 /* MobileVLCKit.xcframework */; };
 		36CAF14D4ABA8E539C2396C0 /* FolderAccess.swift in Sources */ = {isa = PBXBuildFile; fileRef = E540BFAD3E26639AFDF00C64 /* FolderAccess.swift */; };
 		37AAA3CB4F29B54398B31A42 /* LibrarySweepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 949F69DB13D21B7C82C9813E /* LibrarySweepTests.swift */; };
@@ -109,6 +110,7 @@
 		6296892598EF492836982A29 /* VLCDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VLCDiagnostics.swift; sourceTree = "<group>"; };
 		6574B8C8AD73ABB10EDA9AD1 /* PlayerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerModel.swift; sourceTree = "<group>"; };
 		663AF5B0B8C7F304BBC73A46 /* MediaServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaServer.swift; sourceTree = "<group>"; };
+		7029366BA5309ECB173259E5 /* FilmRemoval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilmRemoval.swift; sourceTree = "<group>"; };
 		7D5DB3A4FD308647F55507E3 /* AuditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuditTests.swift; sourceTree = "<group>"; };
 		7F48F12951D8D05538C615D0 /* ScrubPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrubPreview.swift; sourceTree = "<group>"; };
 		8283C445AC5C5F786C27F194 /* SeasonDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeasonDetailView.swift; sourceTree = "<group>"; };
@@ -140,7 +142,7 @@
 		F5BF8E3FB4A81D50C9BF61DC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F9316E396B88A14D3CBFA93B /* FilenameParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameParserTests.swift; sourceTree = "<group>"; };
 		FE3550447FC8C1DB0BCC7B2C /* FilenameParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilenameParser.swift; sourceTree = "<group>"; };
-		"TEMP_83E5EC0A-5FA0-4491-8213-3791A08F2ADF" /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		"TEMP_4746A313-BF16-42C9-B8B9-E776D3390DDD" /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -161,6 +163,7 @@
 				C2BE615A0FA3A29E1C628D92 /* AppSettings.swift */,
 				BDAC05FFC47083D3197B2A7B /* ArtworkCache.swift */,
 				FE3550447FC8C1DB0BCC7B2C /* FilenameParser.swift */,
+				7029366BA5309ECB173259E5 /* FilmRemoval.swift */,
 				E540BFAD3E26639AFDF00C64 /* FolderAccess.swift */,
 				5ECA9ABD8F8E43E5AF26EAF2 /* FrameGrabber.swift */,
 				B85837EF8AD8D90395493EE9 /* LibraryModel.swift */,
@@ -279,10 +282,10 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		"TEMP_88C09FE4-8C88-4F19-807C-EE0C83D360C8" /* Biblifilm-iPad */ = {
+		"TEMP_4C3E2AAF-93AA-4E11-A30B-4766752E2F6E" /* Biblifilm-iPad */ = {
 			isa = PBXGroup;
 			children = (
-				"TEMP_83E5EC0A-5FA0-4491-8213-3791A08F2ADF" /* Base.xcconfig */,
+				"TEMP_4746A313-BF16-42C9-B8B9-E776D3390DDD" /* Base.xcconfig */,
 			);
 			path = "Biblifilm-iPad";
 			sourceTree = "<group>";
@@ -405,6 +408,7 @@
 				ADB22D3B7D1C90246BCE2C9C /* DetailView.swift in Sources */,
 				8C04FB73035D1C9330227D4D /* EntryCard.swift in Sources */,
 				24AA797A0D27478539A22065 /* FilenameParser.swift in Sources */,
+				26175D5105DD048CB42A41E4 /* FilmRemoval.swift in Sources */,
 				36CAF14D4ABA8E539C2396C0 /* FolderAccess.swift in Sources */,
 				5F59A81FC25A1338E797F8BA /* FrameGrabber.swift in Sources */,
 				466C99DFD9B8578FC7A472AC /* LibraryEntry.swift in Sources */,
@@ -536,7 +540,7 @@
 		};
 		8A3924F6F0D949445BEECD10 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_83E5EC0A-5FA0-4491-8213-3791A08F2ADF" /* Base.xcconfig */;
+			baseConfigurationReference = "TEMP_4746A313-BF16-42C9-B8B9-E776D3390DDD" /* Base.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -570,7 +574,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -583,7 +587,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.3;
+				MARKETING_VERSION = 1.3.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -613,7 +617,7 @@
 		};
 		CAE2357AE7FD98BEAC3BD233 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = "TEMP_83E5EC0A-5FA0-4491-8213-3791A08F2ADF" /* Base.xcconfig */;
+			baseConfigurationReference = "TEMP_4746A313-BF16-42C9-B8B9-E776D3390DDD" /* Base.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -647,7 +651,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 11;
+				CURRENT_PROJECT_VERSION = 12;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -666,7 +670,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.2.3;
+				MARKETING_VERSION = 1.3.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

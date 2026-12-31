@@ -263,7 +263,7 @@ final class LibraryModel: ObservableObject {
 
     /// Adds the server's films to those of the folders: a file found both ways is kept once.
     private func merge(server: [MediaItem]?, into found: [MediaItem]) -> [MediaItem] {
-        let server = server ?? items.filter { serverItemIDs.contains($0.id) }
+        let server = withoutRemoved(server ?? items.filter { serverItemIDs.contains($0.id) })
         guard MediaServer.showsLibrary else { serverItemIDs = []; return found }
         serverItemIDs = Set(server.map(\.id))
         var seen = Set(found.map(\.id))
@@ -1096,6 +1096,44 @@ final class LibraryModel: ObservableObject {
     func isOnIPad(_ item: MediaItem) -> Bool {
         let documents = ContainerPath.documents.standardizedFileURL.path + "/"
         return item.url.standardizedFileURL.path.hasPrefix(documents)
+    }
+
+    /// Le film n'est que sur le serveur : c'est de son disque qu'il serait supprimé.
+    func isOnServer(_ item: MediaItem) -> Bool {
+        serverItemIDs.contains(item.id) && item.url.isFileURL && !isOnIPad(item)
+            && MediaServer.isEnabled && MediaServer.isSignedIn && !FileManager.default.fileExists(atPath: item.url.path)
+    }
+
+    /// Vrai pendant qu'un film est supprimé du serveur.
+    @Published private(set) var isDeletingFromServer = false
+
+    /// Efface le film du disque du serveur, pour de bon : Jellyfin n'a pas de corbeille.
+    func deleteFromServer(_ item: MediaItem) {
+        guard isOnServer(item), !isDeletingFromServer else { return }
+        if PlayerModel.shared.current?.id == item.id { PlayerModel.shared.close() }
+        isDeletingFromServer = true
+        Task {
+            defer { isDeletingFromServer = false }
+            do {
+                try await MediaServer.delete(item.url, size: item.fileSize)
+                removed.append((item, .now))
+                items.removeAll { $0.id == item.id }
+                if selectedItemID == item.id { selectedItemID = nil }
+                dropStaleSelection()
+            } catch {
+                errorMessage = "« \(item.displayTitle) » n'a pas été supprimé. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Les films supprimés du serveur à l'instant : une lecture de la bibliothèque commencée avant peut
+    /// encore les contenir. Ils sont tenus à l'écart dix minutes.
+    private var removed: [(item: MediaItem, date: Date)] = []
+
+    private func withoutRemoved(_ list: [MediaItem]) -> [MediaItem] {
+        removed.removeAll { Date().timeIntervalSince($0.date) > 600 }
+        guard !removed.isEmpty else { return list }
+        return list.filter { item in !removed.contains { $0.item.id == item.id } }
     }
 
     /// Supprime le fichier de l'iPad (et ses sous-titres posés à côté). Jamais un fichier d'un disque

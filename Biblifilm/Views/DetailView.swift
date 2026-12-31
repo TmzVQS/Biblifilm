@@ -79,7 +79,7 @@ struct DetailView: View {
     }
 
     @ViewBuilder private var secondaryActions: some View {
-        if model.isOnIPad(item) {
+        if model.isOnIPad(item) || model.isOnServer(item) {
             Button(role: .destructive) {
                 model.deleting = item
             } label: {
