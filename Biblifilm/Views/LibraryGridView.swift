@@ -203,6 +203,7 @@ struct LibraryGridView: View {
             if group.isCollection {
                 Divider()
                 Button("Renommer ou regrouper la saga…") { model.sagaEditing = SagaEditing(saga: group) }
+                Button("Changer l'image…") { model.posterEditing = group }
             }
             Divider()
             Button("Rechercher les infos à nouveau") {

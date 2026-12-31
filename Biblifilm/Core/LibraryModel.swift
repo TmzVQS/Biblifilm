@@ -294,6 +294,8 @@ final class LibraryModel: ObservableObject {
     @Published var connectError: String?
     /// The film, or the whole saga, whose place is being chosen by hand.
     @Published var sagaEditing: SagaEditing?
+    /// The saga whose image is being chosen by hand.
+    @Published var posterEditing: SeasonGroup?
 
     /// Every saga in the library, for the "Ranger dans une saga" window.
     var sagaNames: [String] {
@@ -304,6 +306,17 @@ final class LibraryModel: ObservableObject {
 
     /// Puts a film in a saga ("" for none, nil for the automatic choice).
     func setSaga(_ saga: String?, for item: MediaItem) { setSaga(saga, for: [item]) }
+
+    /// Gives a saga another image (nil for the automatic one).
+    func setPoster(_ url: String?, for group: SeasonGroup) {
+        SagaPosters.set(url, for: group.seriesTitle)
+        objectWillChange.send()
+    }
+
+    /// TMDB's images for a saga.
+    func sagaPosters(for group: SeasonGroup) async -> [String] {
+        await MetadataService.shared.sagaPosters(of: group.episodes.compactMap(\.metadata), settings: metadataSnapshot())
+    }
 
     /// The same for several films at once: a whole saga moved into another, or renamed.
     func setSaga(_ saga: String?, for films: [MediaItem]) {

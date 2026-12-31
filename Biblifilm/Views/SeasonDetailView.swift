@@ -127,6 +127,7 @@ struct SeasonDetailView: View {
                         if group.isCollection {
                             Divider()
                             Button("Renommer ou regrouper la saga…") { model.sagaEditing = SagaEditing(saga: group) }
+                            Button("Changer l'image…") { model.posterEditing = group }
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")

@@ -215,6 +215,21 @@ actor MetadataService {
 
     var cacheCount: Int { cache.count }
 
+    /// Every image TMDB has for the sagas these films belong to.
+    func sagaPosters(of films: [MediaMetadata], settings: MetadataSettings) async -> [String] {
+        guard let key = settings.tmdbKey, !key.isEmpty else { return [] }
+        // One film per saga is enough to find it.
+        var ids: [String: Int] = [:]
+        for film in films {
+            if let saga = film.collectionName, let id = film.tmdbID, ids[saga] == nil { ids[saga] = id }
+        }
+        var found: [String] = []
+        for (_, id) in ids.sorted(by: { $0.key < $1.key }) {
+            found += (try? await TMDBProvider(apiKey: key).sagaPosters(ofMovie: id, language: settings.language)) ?? []
+        }
+        return found
+    }
+
     /// Films identified before sagas were read: asks TMDB for their saga, keeping everything else
     /// (manual corrections included). Returns true when something changed.
     func fillCollections(settings: MetadataSettings) async -> Bool {
