@@ -32,31 +32,22 @@ struct RemoteAccessSection: View {
             Text("Vos films peuvent aussi vous suivre dehors, avec Tailscale : un tunnel privé et gratuit entre vos appareils. Rien n'est ouvert sur Internet.")
                 .fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
-            if let app = Self.tailscaleApp {
-                Label("Tailscale est installé, mais pas activé", systemImage: "pause.circle").foregroundStyle(.orange)
-                Button("Ouvrir Tailscale") { NSWorkspace.shared.open(app) }
-            } else {
-                Link("Installer Tailscale sur ce Mac", destination: Self.site)
-            }
+            TailscaleMacRows()
             #endif
-            caption("Connectez-vous à Tailscale : Biblifilm le verra tout seul et fera les réglages.")
         }
     }
-
-    #if os(macOS)
-    /// From its site or from the App Store.
-    private static var tailscaleApp: URL? {
-        ["io.tailscale.ipn.macsys", "io.tailscale.ipn.macos"].lazy
-            .compactMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }.first
-    }
-    #endif
 
     // MARK: The others
 
     @ViewBuilder private var guest: some View {
+        #if os(macOS)
+        TailscaleMacRows()
+        #endif
         if remote.isEmpty {
             caption("Pour voir vos films dehors : installez Tailscale (gratuit) sur cet appareil et sur le Mac qui a les films, avec le même compte. L'adresse arrivera ici toute seule.")
+            #if !os(macOS)
             Link("Installer Tailscale", destination: Self.site)
+            #endif
         }
         TextField("Adresse Tailscale", text: $remote, prompt: Text("reçue du Mac qui a les films"))
             .autocorrectionDisabled()

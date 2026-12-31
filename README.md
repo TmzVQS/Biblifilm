@@ -78,7 +78,8 @@ Bon à savoir :
 
 <p align="center"><img src="docs/hors-maison.png" width="540" alt="Réglages : le Mac est prêt pour l'accès hors de la maison"></p>
 
-1. Installez [Tailscale](https://tailscale.com/download) (gratuit) sur le Mac qui a les films et sur vos appareils, avec le même compte.
+1. Sur le Mac qui a les films : **Réglages → Serveur → Installer Tailscale sur ce Mac**. Biblifilm le télécharge sur le site officiel, le vérifie et l'ouvre ; il vous reste à accepter ce que macOS demande et à vous connecter. S'il est déjà là, Biblifilm vous le dit.
+   Installez aussi [Tailscale](https://tailscale.com/download) (gratuit) sur vos autres appareils, avec le même compte.
 2. Ouvrez Biblifilm une fois à la maison sur chaque appareil.
 3. Dehors, activez Tailscale et lancez votre film.
 
