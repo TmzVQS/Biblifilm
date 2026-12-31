@@ -76,6 +76,48 @@ final class MultiFolderTests: XCTestCase {
         XCTAssertEqual(Set(sagas(items).map(\.seriesTitle)), ["Creed", "Rocky"])
     }
 
+    @MainActor func testASagaImageChosenByHand() async throws {
+        UserDefaults.standard.removeObject(forKey: SagaPosters.key)
+        defer { UserDefaults.standard.removeObject(forKey: SagaPosters.key) }
+        func film(_ title: String, _ year: Int) -> MediaItem {
+            let url = URL(fileURLWithPath: "/m/\(title) (\(year)).mkv")
+            var item = MediaItem(url: url, parsed: FilenameParser.parse(url: url), fileSize: 1, modified: .now)
+            item.metadata = MediaMetadata(seriesTitle: title, year: year, posterURL: "https://x/\(year)",
+                                          collectionName: "Rocky - Saga", collectionPosterURL: "https://x/saga")
+            return item
+        }
+        let items = [film("Rocky", 1976), film("Rocky II", 1979)]
+        func saga() -> SeasonGroup? {
+            for case .season(let g) in LibraryEntry.build(from: items) { return g }
+            return nil
+        }
+        XCTAssertEqual(saga()?.posterURL, "https://x/saga")
+        XCTAssertEqual(saga()?.knownPosters, ["https://x/saga", "https://x/1976", "https://x/1979"])
+
+        let before = SagaOverrides.revision
+        SagaPosters.set("https://x/1976", for: "Rocky")
+        XCTAssertEqual(saga()?.posterURL, "https://x/1976")
+        XCTAssertGreaterThan(SagaOverrides.revision, before, "the lists are worked out again")
+        SagaPosters.rename("Rocky", to: "Balboa")
+        XCTAssertEqual(SagaPosters.all, ["Balboa": "https://x/1976"])
+        SagaPosters.set(nil, for: "Balboa")
+        XCTAssertEqual(saga()?.posterURL, "https://x/saga")
+
+        // From a file: copied, shown, and the copy removed with the choice; the original stays.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gif")
+        try XCTUnwrap(Data(base64Encoded: "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let own = try XCTUnwrap(SagaPosters.importImage(file))
+        let copy = try XCTUnwrap(SagaPosters.localFile(own))
+        SagaPosters.set(own, for: "Rocky")
+        let shown = await ArtworkCache.shared.image(for: own)
+        XCTAssertNotNil(shown)
+        SagaPosters.set(nil, for: "Rocky")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertNil(SagaPosters.importImage(URL(fileURLWithPath: "/etc/hosts")))
+    }
+
     func testRemakeJoinsItsSagaAndHandChoicesWin() {
         UserDefaults.standard.removeObject(forKey: SagaOverrides.key)
         defer { UserDefaults.standard.removeObject(forKey: SagaOverrides.key) }

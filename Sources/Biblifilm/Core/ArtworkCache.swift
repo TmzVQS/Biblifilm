@@ -27,6 +27,13 @@ actor ArtworkCache {
 
         if let hit = memory.object(forKey: urlString as NSString) { return hit }
 
+        // An image the user chose from a file.
+        if let local = SagaPosters.localFile(urlString) {
+            guard let data = try? Data(contentsOf: local), let img = NSImage(data: data) else { return nil }
+            memory.setObject(img, forKey: urlString as NSString)
+            return img
+        }
+
         let file = filename(for: urlString)
         if let data = try? Data(contentsOf: file), let img = NSImage(data: data) {
             memory.setObject(img, forKey: urlString as NSString)

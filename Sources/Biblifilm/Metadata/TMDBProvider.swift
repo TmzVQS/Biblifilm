@@ -199,6 +199,17 @@ struct TMDBProvider: MetadataProvider {
         return trimmed
     }
 
+    /// The images of the saga a film belongs to, in the user's language, English, or without text.
+    func sagaPosters(ofMovie id: Int, language: String) async throws -> [String] {
+        struct Images: Decodable { let posters: [Poster]; struct Poster: Decodable { let file_path: String? } }
+        guard let saga = try await get(MovieDetail.self, "/movie/\(id)", ["language": language]).belongs_to_collection
+        else { return [] }
+        let spoken = language.prefix(2)
+        let found = try await get(Images.self, "/collection/\(saga.id)/images",
+                                  ["include_image_language": spoken == "en" ? "en,null" : "\(spoken),en,null"])
+        return found.posters.prefix(40).compactMap { image($0.file_path, size: "w500") }
+    }
+
     // MARK: - Manual pick
 
     /// Every plausible match, best guess first, for the user to choose from.

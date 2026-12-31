@@ -62,6 +62,7 @@ struct SagaSheet: View {
     private func choose(_ saga: String) {
         let trimmed = saga.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
+        if let old = editing.saga, !model.sagaNames.contains(trimmed) { SagaPosters.rename(old, to: trimmed) }
         model.setSaga(trimmed, for: editing.films)
         dismiss()
     }

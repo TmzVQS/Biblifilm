@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// Every episode of one season of one series, shown in the grid as a single tile.
 struct SeasonGroup: Identifiable, Hashable {
@@ -9,6 +9,8 @@ struct SeasonGroup: Identifiable, Hashable {
     var episodes: [MediaItem]
     /// A film saga (TMDB collection): `seriesTitle` is the saga, `episodes` its films in release order.
     var isCollection = false
+    /// The saga's image chosen by hand, if any.
+    var chosenPoster: String?
 
     var id: String {
         if isCollection { return "c|\(seriesTitle)" }
@@ -18,8 +20,16 @@ struct SeasonGroup: Identifiable, Hashable {
 
     /// The first episode that actually resolved artwork wins.
     var posterURL: String? {
+        if let chosenPoster { return chosenPoster }
         if isCollection, let poster = episodes.compactMap({ $0.metadata?.collectionPosterURL }).first { return poster }
         return episodes.compactMap { $0.metadata?.posterURL }.first
+    }
+
+    /// Every image already known for this saga: the one shown, its films' posters, TMDB's for the saga.
+    var knownPosters: [String] {
+        var seen = Set<String>()
+        return ([posterURL] + episodes.map { $0.metadata?.posterURL } + episodes.map { $0.metadata?.collectionPosterURL })
+            .compactMap { $0 }.filter { seen.insert($0).inserted }
     }
 
     var year: Int? { episodes.compactMap { $0.metadata?.year }.first }
@@ -239,10 +249,12 @@ enum LibraryEntry: Identifiable, Hashable {
         }
 
         var result = singles
+        let posters = collections ? SagaPosters.all : [:]
         for name in sagaOrder {
             guard let films = sagas[name], films.count >= 2 else { continue }
             result.append(.season(SeasonGroup(seriesTitle: name, season: nil, special: nil,
-                                              episodes: SeasonGroup.sortFilms(films), isCollection: true)))
+                                              episodes: SeasonGroup.sortFilms(films), isCollection: true,
+                                              chosenPoster: posters[name])))
         }
         for key in order {
             guard var group = buckets[key] else { continue }
@@ -289,6 +301,9 @@ enum SagaOverrides {
         revision += 1
     }
 
+    /// Something else about the sagas changed (an image): lists worked out from them are out of date.
+    static func touch() { revision += 1 }
+
     static func hasOverride(_ item: MediaItem) -> Bool { all[item.parsed.showKey] != nil }
 
     /// Case, accents and apostrophes do not matter when comparing titles.
@@ -296,5 +311,55 @@ enum SagaOverrides {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "fr_FR"))
             .replacingOccurrences(of: "’", with: "'")
             .trimmingCharacters(in: .whitespaces)
+    }
+}
+
+/// Saga images chosen by hand, by saga name: a web address, or a file copied into the app's own folder.
+enum SagaPosters {
+    static let key = "sagaPosters"
+    /// Marks an image of the app's folder. Only its name is kept: on iPad that folder moves.
+    private static let localPrefix = "biblifilm-image:"
+    private static var directory: URL {
+        AppSettings.supportDirectory.appendingPathComponent("Posters", isDirectory: true)
+    }
+
+    static var all: [String: String] {
+        UserDefaults.standard.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+
+    /// Nil goes back to the automatic image.
+    static func set(_ url: String?, for saga: String) {
+        var map = all
+        let old = map[saga]
+        map[saga] = url
+        UserDefaults.standard.set(map, forKey: key)
+        // The app's own copy goes once no saga shows it any more; the user's file is never touched.
+        if let old, !map.values.contains(old), let file = localFile(old) { try? FileManager.default.removeItem(at: file) }
+        SagaOverrides.touch()
+    }
+
+    /// A renamed saga keeps its image.
+    static func rename(_ old: String, to new: String) {
+        guard old != new, let url = all[old], all[new] == nil else { return }
+        set(url, for: new)
+        set(nil, for: old)
+    }
+
+    static func localFile(_ url: String) -> URL? {
+        guard url.hasPrefix(localPrefix) else { return nil }
+        return directory.appendingPathComponent(URL(fileURLWithPath: String(url.dropFirst(localPrefix.count))).lastPathComponent)
+    }
+
+    /// Copies an image into the app's folder. Nil when it is not one.
+    static func importImage(_ file: URL) -> String? {
+        let scoped = file.startAccessingSecurityScopedResource()
+        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: file), NSImage(data: data) != nil else { return nil }
+        let name = UUID().uuidString + ".img"
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: directory.appendingPathComponent(name), options: .atomic)
+        } catch { return nil }
+        return localPrefix + name
     }
 }
