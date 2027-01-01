@@ -7,6 +7,7 @@ struct DetailView: View {
 
     @ObservedObject private var watch = WatchStore.shared
     @State private var isCorrecting = false
+    @State private var isOnLetterboxd = false
 
     private var meta: MediaMetadata? {
         guard let m = item.metadata, m.matched else { return nil }
@@ -64,6 +65,9 @@ struct DetailView: View {
                 isCorrecting = false
             }
         }
+        .sheet(isPresented: $isOnLetterboxd) {
+            LetterboxdSheet(model: model, item: item) { isOnLetterboxd = false }
+        }
     }
 
     private var artwork: some View {
@@ -119,6 +123,16 @@ struct DetailView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+
+            if item.kind == .movie {
+                Button {
+                    isOnLetterboxd = true
+                } label: {
+                    Label("Noter sur Letterboxd", systemImage: "star")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
 
             HStack(spacing: 8) {
                 Button {

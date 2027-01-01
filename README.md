@@ -15,6 +15,7 @@
 - **Range tout seul** : affiches, résumés, genres et notes sont trouvés en ligne. Les épisodes sont réunis par saison, les films d'une même histoire par saga.
 - **Lit presque tout** : le moteur de VLC est intégré (MKV, HEVC, AVI…), avec le choix de la langue et des sous-titres.
 - **Reprend où vous en étiez** : la section « Reprendre » et les épisodes vus suivent d'un appareil à l'autre.
+- **Note vos films sur Letterboxd** : le bouton **Noter sur Letterboxd** ouvre la page du film dans l'app. Connectez-vous une fois, puis notez et commentez. Ce n'est pas le bon film ? **Autre film…** propose les autres titres.
 - **Fait le ménage** : supprimez un film d'un clic droit, même depuis un autre appareil, et rangez les images et `.nfo` que Jellyfin laisse à côté des films.
 - **Installe votre serveur** : en quelques clics, un Mac partage ses films avec l'iPad, l'iPhone et les autres Mac.
 - **Vous suit dehors** : avec Tailscale activé, vos films restent accessibles loin de la maison, sans adresse à taper.
