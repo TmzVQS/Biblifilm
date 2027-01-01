@@ -57,6 +57,9 @@ struct RootView: View {
         .sheet(isPresented: $model.showingHomeServer) { HomeServerSheet(model: model) }
         .sheet(item: $model.sagaEditing) { SagaSheet(model: model, editing: $0) }
         .sheet(item: $model.posterEditing) { PosterSheet(model: model, group: $0) }
+        .sheet(item: $model.rating) { page in
+            LetterboxdSheet(model: model, page: page) { model.rating = nil }
+        }
         // `--connect` opens it at launch (screenshots, checks).
         .onAppear {
             if CommandLine.arguments.contains("--connect") { model.showingConnect = true }

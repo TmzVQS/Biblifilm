@@ -7,7 +7,6 @@ struct DetailView: View {
 
     @ObservedObject private var watch = WatchStore.shared
     @State private var isCorrecting = false
-    @State private var isOnLetterboxd = false
 
     private var meta: MediaMetadata? {
         guard let m = item.metadata, m.matched else { return nil }
@@ -64,9 +63,6 @@ struct DetailView: View {
             CorrectionSheet(model: model, item: item, initialTitle: item.parsed.title) {
                 isCorrecting = false
             }
-        }
-        .sheet(isPresented: $isOnLetterboxd) {
-            LetterboxdSheet(model: model, item: item) { isOnLetterboxd = false }
         }
     }
 
@@ -126,7 +122,7 @@ struct DetailView: View {
 
             if item.kind == .movie {
                 Button {
-                    isOnLetterboxd = true
+                    model.rating = LetterboxdPage(item)
                 } label: {
                     Label("Noter sur Letterboxd", systemImage: "star")
                         .frame(maxWidth: .infinity)
@@ -218,6 +214,8 @@ struct DetailView: View {
 struct CorrectionSheet: View {
     @ObservedObject var model: LibraryModel
     let item: MediaItem
+    /// Told of the title picked, or nil when the search is left to the app.
+    let onPick: ((MatchCandidate?) -> Void)?
     let onDone: () -> Void
 
     @State private var query: String
@@ -226,9 +224,10 @@ struct CorrectionSheet: View {
     @State private var hasSearched = false
 
     init(model: LibraryModel, item: MediaItem, initialTitle: String,
-         onDone: @escaping () -> Void) {
+         onPick: ((MatchCandidate?) -> Void)? = nil, onDone: @escaping () -> Void) {
         self.model = model
         self.item = item
+        self.onPick = onPick
         self.onDone = onDone
         _query = State(initialValue: initialTitle)
     }
@@ -257,6 +256,7 @@ struct CorrectionSheet: View {
 
             HStack {
                 Button("Recherche automatique") {
+                    onPick?(nil)
                     model.refetch(item, overrideTitle: query)
                     onDone()
                 }
@@ -301,6 +301,7 @@ struct CorrectionSheet: View {
 
     private func row(_ candidate: MatchCandidate) -> some View {
         Button {
+            onPick?(candidate)
             model.apply(candidate, to: item, overrideTitle: query)
             onDone()
         } label: {

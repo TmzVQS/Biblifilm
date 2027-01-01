@@ -98,6 +98,8 @@ final class LibraryModel: ObservableObject {
             .flatMap(LibrarySection.init(storageKey:)) ?? .all
     }
     @Published var selectedItemID: String?
+    /// The film open on Letterboxd, with its page.
+    @Published var rating: LetterboxdPage?
     /// Right-hand info panel. Closing it only hides it for the current
     /// selection — picking another poster brings it straight back.
     @Published var inspectorVisible = true

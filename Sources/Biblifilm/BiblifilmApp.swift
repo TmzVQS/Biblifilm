@@ -35,7 +35,8 @@ struct BiblifilmApp: App {
                     if let item = model.selectedItem { model.play(item) }
                 }
                 .keyboardShortcut(.return, modifiers: [])
-                .disabled(model.selectedItem == nil)
+                // Return pressed on a Letterboxd page must not start the film behind it.
+                .disabled(model.selectedItem == nil || model.rating != nil)
 
                 Button("Afficher dans le Finder") {
                     if let item = model.selectedItem { model.reveal(item) }
