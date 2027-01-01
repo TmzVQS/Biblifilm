@@ -45,7 +45,7 @@ Le fichier `.ipa` n'est **pas signé** : il ne contient aucun compte Apple. Pour
 
 L'appareil doit avoir le **mode développeur** activé (Réglages › Confidentialité et sécurité).
 
-Fichier : [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa), dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) — version 1.4.0. La version Mac, Windows et Linux est sur la branche [`main`](../../tree/main).
+Fichier : [`Biblifilm-iPad.ipa`](https://github.com/TmzVQS/Biblifilm/releases/latest/download/Biblifilm-iPad.ipa), dans la [dernière version](https://github.com/TmzVQS/Biblifilm/releases/latest) — version 1.4.1. La version Mac, Windows et Linux est sur la branche [`main`](../../tree/main).
 
 ## Gestes
 

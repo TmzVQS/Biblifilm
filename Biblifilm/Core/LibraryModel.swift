@@ -98,6 +98,8 @@ final class LibraryModel: ObservableObject {
             .flatMap(LibrarySection.init(storageKey:)) ?? .all
     }
     @Published var selectedItemID: String?
+    /// The film open on Letterboxd, with its page.
+    @Published var rating: LetterboxdPage?
     /// Right-hand info panel. Closing it only hides it for the current
     /// selection — picking another poster brings it straight back.
     @Published var inspectorVisible = true
@@ -542,6 +544,7 @@ final class LibraryModel: ObservableObject {
 
     /// Selecting anything reopens the info panel; deselecting closes it.
     func select(_ id: String?) {
+        rating = nil    // shown from the film's own panel: never over another film's
         selectedItemID = id
         if id != nil { inspectorVisible = true }
     }
