@@ -7,6 +7,7 @@ struct DetailView: View {
 
     @ObservedObject private var watch = WatchStore.shared
     @State private var isCorrecting = false
+    @State private var isOnLetterboxd = false
 
     private var meta: MediaMetadata? {
         guard let m = item.metadata, m.matched else { return nil }
@@ -63,6 +64,9 @@ struct DetailView: View {
             CorrectionSheet(model: model, item: item, initialTitle: item.parsed.title) {
                 isCorrecting = false
             }
+        }
+        .sheet(isPresented: $isOnLetterboxd) {
+            LetterboxdSheet(model: model, item: item) { isOnLetterboxd = false }
         }
     }
 
@@ -130,6 +134,16 @@ struct DetailView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.bordered)
+
+            if item.kind == .movie {
+                Button {
+                    isOnLetterboxd = true
+                } label: {
+                    Label("Noter sur Letterboxd", systemImage: "star")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { secondaryActions }
